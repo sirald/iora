@@ -34,6 +34,13 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import {
+  BLEND_NO_CASH,
+  CashBudget,
+  CashWaitBoard,
+  batchWorthSending,
+  blendCash,
+  cashSizes,
+  isCashShortage,
   FailureGuard,
   FeeBudget,
   RpcPicker,
@@ -398,6 +405,7 @@ const ERR = {
   30: "SelfFill",
   31: "TooEarly",
   33: "InvalidSchedule",
+  [BLEND_NO_CASH]: "no cash in the Blend pool (InvalidUtilRate)",
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1020,8 +1028,11 @@ function serialized(fn, s = signers[0]) {
 }
 const freeSigner = () => signers.reduce((a, b) => (b.queued < a.queued ? b : a));
 
-/** Simulate and, if it succeeds, sign and send. anySigner: fills pick a free account; everything else goes from the main account. */
-function write(contractId, method, callArgs, anySigner = false) {
+/**
+ * Simulate and, if it succeeds, sign and send. anySigner: fills pick a free account; everything else goes from the main account.
+ * accept: optional check of the simulated return value; when it says no, nothing is sent ({ skipped: true, value }).
+ */
+function write(contractId, method, callArgs, anySigner = false, { accept = null } = {}) {
   return serialized(
     async (signer) => {
       for (let attempt = 0; ; attempt++) {
@@ -1034,6 +1045,10 @@ function write(contractId, method, callArgs, anySigner = false) {
         const sim = await server.simulateTransaction(tx);
         fillTraceCtx.getStore()?.mark("sim");
         if (rpc.Api.isSimulationError(sim)) return { ok: false, error: sim.error, code: errCode(sim.error) };
+        if (accept) {
+          const value = sim.result ? scValToNative(sim.result.retval) : undefined;
+          if (!accept(value)) return { ok: false, skipped: true, value, error: "the simulation shows nothing to do; not sent" };
+        }
         const r = await submit(rpc.assembleTransaction(tx, padSim(sim)).build(), signer);
         if (r.badSeq && attempt === 0) {
           // The sequence number was stale (e.g. a lagging fallback RPC): read it again and send once more.
@@ -1095,9 +1110,16 @@ async function sendBatch(items) {
   );
   let r;
   try {
-    r = await write(BATCH, "fill_many", [new Address(kp.publicKey()).toScVal(), xdr.ScVal.scvVec(fills)], true);
+    // A batch whose simulation fills no order at all (each fill gives 0, e.g. the pool has no cash) is not sent:
+    // it would cost a fee for nothing. Its orders go alone, where their own simulation gives the reason for free.
+    r = await write(BATCH, "fill_many", [new Address(kp.publicKey()).toScVal(), xdr.ScVal.scvVec(fills)], true, { accept: batchWorthSending });
   } catch (e) {
     r = { ok: false, error: e.message };
+  }
+  if (r.skipped) {
+    log(`batch fill (${items.length} orders) not sent: its simulation fills none of them; the orders are tried one by one`);
+    await Promise.all(items.map(alone));
+    return;
   }
   if (r.retry) {
     for (const it of items) it.resolve(r); // the network did not take it: nothing was paid, next ledger
@@ -1125,7 +1147,7 @@ async function sendBatch(items) {
   await Promise.all(
     items.map((it, i) => {
       const got = BigInt(r.value[i] ?? 0);
-      if (got > 0n) return it.resolve({ ok: true, hash: r.hash, fee: share, value: got });
+      if (got > 0n) return it.resolve({ ok: true, hash: r.hash, fee: share, value: got, ledger: r.ledger });
       return alone(it); // it failed inside the batch: alone, the simulation gives the reason at no cost
     }),
   );
@@ -1358,10 +1380,12 @@ async function pair(vault) {
     v11 = ver.ok && Number(ver.value) >= 11;
     v13 = ver.ok && Number(ver.value) >= 13;
   }
+  // `pool`: the Blend pool a fill withdraws the sold token from (see "the pool's cash" below).
+  const pool = r.value.pool ? String(r.value.pool) : null;
   const p =
     fees !== undefined
-      ? { v7: true, v5: true, v8, v10, v11, v13, fees: Object.fromEntries(Object.entries(fees).map(([k, v]) => [String(k), BigInt(v)])) }
-      : { tin: String(r.value.usdc), tout: String(r.value.xlm), v5: fee !== undefined, fee: fee !== undefined ? BigInt(fee) : 0n };
+      ? { v7: true, v5: true, v8, v10, v11, v13, pool, fees: Object.fromEntries(Object.entries(fees).map(([k, v]) => [String(k), BigInt(v)])) }
+      : { tin: String(r.value.usdc), tout: String(r.value.xlm), v5: fee !== undefined, fee: fee !== undefined ? BigInt(fee) : 0n, pool };
   pairOf.set(vault, p);
   return p;
 }
@@ -2752,6 +2776,7 @@ stats.failedFeesStroop = 0n;
 /** Forgets everything kept about a closed order (memory stays flat on a long run). */
 function forgetClosed(key) {
   forgetOrder(key, [closed, stuck, lastNote, schedules, failGuard.map, routeMiss]);
+  cashWait.clear(key);
 }
 
 /**
@@ -2796,6 +2821,160 @@ function waiting(vault, o, tag, remaining, tin, reason) {
     log(note);
   }
   return "waiting";
+}
+
+// ----- the pool's cash (Blend) -----
+// A fill of a token the vault holds on Blend starts with a withdrawal from the pool, which Blend refuses when the
+// cash does not cover it (#1207, see lib.js). Every fill that withdraws from the same reserve shares one budget
+// (cashBudget): the reserve is read once per scan, and only when an order is about to fill, so the fills sent in
+// one ledger never add up to more than the cash. An order the cash does not cover waits for cash: no rest, no
+// failure count, no per-order notice, and it is looked at again on the next ledger. One notice per reserve while
+// orders wait (at most hourly) and one when the wait is over; status.json shows the waiting orders (cash_wait).
+const cashBudget = new CashBudget();
+const cashWait = new CashWaitBoard();
+const cashReads = new Map(); // "pool|token" -> { scan, p }: the one reserve read of a scan
+const notReserve = new Map(); // "pool|token" -> until when the token counts as not on Blend (its fills withdraw nothing)
+const NOT_RESERVE_RECHECK_MS = 10 * 60_000;
+// The margin also covers the interest of this long: from the read to the ledger the fill is written in, with room.
+const CASH_AHEAD_SEC = Math.max(5, Number(cfg.CASH_AHEAD_SEC || 60));
+
+/** A simulation that also says which ledger it saw (a cash read includes the fills written up to that ledger). */
+async function readAt(contractId, method, callArgs = []) {
+  return rpcLabelCtx.run(`simulate:${method}`, async () => {
+    const sim = await server.simulateTransaction(readTx(contractId, method, callArgs));
+    const ledger = Number(sim.latestLedger) || 0;
+    if (rpc.Api.isSimulationError(sim)) return { ok: false, error: sim.error, code: errCode(sim.error), ledger };
+    return { ok: true, value: sim.result ? scValToNative(sim.result.retval) : undefined, ledger };
+  });
+}
+
+/**
+ * The cash budget of a fill of `tin` from a vault (`pc`: its settings from `pair`): { key, pool, idleCounts }, with
+ * the reserve read for this scan; or null when the fill withdraws nothing from Blend (the token is not a reserve
+ * of the vault's pool) or the read failed (the fill then goes as before: the vault and Blend check it anyway).
+ * idleCounts: a version 7+ vault withdraws only what it does not hold idle (`hold_sold`); the legacy vault withdraws
+ * the whole fill.
+ */
+async function cashFor(pc, tin) {
+  if (!pc.pool) return null;
+  const key = `${pc.pool}|${tin}`;
+  if ((notReserve.get(key) || 0) > Date.now()) return null;
+  let cr = cashReads.get(key);
+  if (!cr || cr.scan !== scanNo) {
+    const scan = scanNo;
+    cr = {
+      scan,
+      p: readAt(pc.pool, "get_reserve", [addrVal(tin)]).then(
+        (r) => {
+          let c = null;
+          try {
+            c = r.ok ? blendCash(r.value, { aheadSec: CASH_AHEAD_SEC }) : null;
+          } catch {} // a pool that answers in another format: its fills go as before
+          if (!c) {
+            notReserve.set(key, Date.now() + NOT_RESERVE_RECHECK_MS);
+            return false;
+          }
+          cashBudget.setRead(key, scan, r.ledger, c);
+          return true;
+        },
+        () => false, // a network error: no budget this scan, the fill goes as before
+      ),
+    };
+    cashReads.set(key, cr);
+  }
+  if (!(await cr.p)) return null;
+  return { key, pool: pc.pool, idleCounts: !!pc.v7 };
+}
+
+/** What the vault holds of `tin` outside Blend (a version 7+ fill does not withdraw that part); 0 if unknown. */
+async function idleOf(vault, tin) {
+  const r = await read(tin, "balance", [addrVal(vault)]);
+  return r.ok ? BigInt(r.value) : 0n;
+}
+
+/** Takes what a fill of `fill` withdraws from the shared budget: a ticket, or null when the cash no longer covers it. */
+function cashTake(cash, fill, idle = 0n) {
+  const need = cash.idleCounts && idle > 0n ? (fill > idle ? fill - idle : 0n) : fill;
+  return cashBudget.reserve(cash.key, need);
+}
+
+/**
+ * Fills of other orders took part of the cash between the plan and the send: the largest piece the cash still
+ * covers (within the order's fill rules `rule`) is put right after the size that no longer fits.
+ */
+function cashReplan(plan, i, cash, rule) {
+  const [piece] = cashSizes([], { ...rule, budget: cashBudget.available(cash.key) ?? 0n });
+  if (piece && piece < plan[i] && !plan.includes(piece)) plan.splice(i + 1, 0, piece);
+}
+
+/** After a send attempt: a fill that went through keeps its amount taken, any other result frees it. */
+function cashSettle(ticket, r) {
+  if (!ticket) return;
+  if (r && r.ok) cashBudget.settle(ticket, r.ledger, scanNo);
+  else cashBudget.release(ticket);
+}
+
+/** The order waits for cash: marked for the status file and the notice; logged when the wait starts and every 10 min. */
+function cashWaiting(vault, o, tag, remaining, tin, cash, pool) {
+  const key = `${vault}:${o.id}`;
+  const ck = cash ? cash.key : pool ? `${pool}|${tin}` : null;
+  const read = cash ? cashBudget.read(cash.key) : null;
+  const avail = cash ? cashBudget.available(cash.key) : null;
+  if (ck) cashWait.mark(ck, { pool: cash ? cash.pool : pool, asset: tin, symbol: sym(tin), cash: read ? read.cash : null, util: read ? read.util : null }, key, remaining);
+  const prev = lastNote.get(key);
+  if (!prev || prev.shape !== "cash" || Date.now() - prev.at > 10 * 60_000) {
+    lastNote.set(key, { shape: "cash", at: Date.now() });
+    const now = read ? ` (cash ${fmt(read.cash > 0n ? read.cash : 0n)} ${sym(tin)}, utilization ${(Number(read.util) / 1e5).toFixed(2)}%)` : "";
+    log(
+      `${tag} waiting for cash (${fmt(remaining)} ${sym(tin)} left): the Blend pool can pay out ${avail !== null ? `${fmt(avail)} ${sym(tin)}` : "too little"} ` +
+        `for fills now${now}; it is looked at again on every ledger`,
+    );
+  }
+  return "waiting";
+}
+
+/**
+ * A fill that failed ON CHAIN: was it the pool's cash (a fill of the same ledger took it first)? Its own simulation,
+ * run again now for free, says so with #1207; then the failure does not count towards the order's pause.
+ */
+async function cashRace(vault, method, args) {
+  try {
+    const r = await read(vault, method, args);
+    return !r.ok && isCashShortage(r.code);
+  } catch {
+    return false;
+  }
+}
+
+function cashRaceSeen(tag, r) {
+  stats.failures++;
+  stats.onchainFailures++;
+  if (r.charged) stats.failedFeesStroop += BigInt(r.charged);
+  stats.lastError = `${tag}: ${errText({ code: BLEND_NO_CASH })} (on chain)`;
+  const paid = r.charged ? `${fmt(BigInt(r.charged))} XLM` : "?";
+  log(`${tag} failed ON CHAIN for lack of cash in the Blend pool (fee paid ${paid}, tx=${r.hash || "?"}); not counted towards a pause, it waits for cash`);
+}
+
+/** After a scan: one notice per reserve while orders wait for its cash (at most hourly), and one when it is over. */
+async function cashNotices() {
+  for (const n of cashWait.notices()) {
+    const s = n.info.symbol || short(n.info.asset || "");
+    const where = `${s} in the Blend pool ${short(n.info.pool || "")}`;
+    if (n.kind === "wait") {
+      const util = n.info.util !== null && n.info.util !== undefined ? `, utilization ${(Number(n.info.util) / 1e5).toFixed(2)}%` : "";
+      const cash = n.info.cash !== null && n.info.cash !== undefined ? `; the pool's cash: ${fmt(n.info.cash > 0n ? n.info.cash : 0n)} ${s}${util}` : "";
+      await notify(
+        `Fills wait for cash: ${n.orders} order(s) of ${where} need ${fmt(n.amount)} ${s}${cash}. ` +
+          `They are tried again on every ledger; the cash comes back when borrowers repay or someone supplies.`,
+        { topic: `cash:${n.key}`, everySec: 3600 },
+      );
+    } else {
+      const mins = Math.round(n.waitedMs / 60_000);
+      // They filled, or left for another reason (price moved away, cancelled): either way nothing waits now.
+      log(`no order waits for cash of ${where} any more (the wait lasted ${mins} min)`);
+      await notify(`OK: no order waits for cash of ${where} any more (the wait lasted ${mins} min).`);
+    }
+  }
 }
 
 function priceNoteFor(tin, tout, fill, q, limit) {
@@ -2915,9 +3094,27 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
     if (!alt || alt.q < minOut(smallest, limit)) return waiting(vault, o, tag, remaining, tin, priceNoteFor(tin, tout, smallest, alt && alt.q > qSmall ? alt.q : qSmall, limit));
   }
 
+  // The pool's cash: a fill of a token held on Blend withdraws it first. Only the sizes the cash covers are tried,
+  // led by the largest piece it covers; when none fits the order waits for cash (see "the pool's cash").
+  const cash = await cashFor(pc, tin).catch(() => null);
+  let idle = 0n;
+  let plan = sizes;
+  const cashRule = { remaining, minFill, floor: minFill > minFillFor(tin) ? minFill : minFillFor(tin), idle: 0n, whole: !!sch };
+  if (cash) {
+    const avail = cashBudget.available(cash.key) ?? 0n;
+    // What the vault already holds outside Blend is not withdrawn: read only when the cash is short.
+    if (cash.idleCounts && sizes[0] > avail) idle = await idleOf(vault, tin);
+    cashRule.idle = idle;
+    plan = cashSizes(sizes, { ...cashRule, budget: avail });
+    if (!plan.length) return cashWaiting(vault, o, tag, remaining, tin, cash);
+    cashWait.clear(key);
+  }
+
   let note = "";
   let rejected = null; // the first fill the contract rejected (smaller ones are tried in the same round)
-  for (const fill of sizes) {
+  let cashShort = false; // a size was left out because fills of other orders took the cash meanwhile
+  for (let i = 0; i < plan.length; i++) {
+    const fill = plan[i];
     const fromBoard = fill === sizes[0] && boardFirst ? await boardFirst : null;
     // With a board route the vault's own route is only quoted if the board route is refused (below).
     let route = fill === smallest ? rSmall : fromBoard ? null : await bestRoute(fill, tin, tout, vias);
@@ -2947,7 +3144,16 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
     }
     if (alt) {
       fillTraceCtx.getStore()?.mark("quote");
-      const ra = await write(vault, "fill_via", [new Address(kp.publicKey()).toScVal(), u32(o.id), i128(fill), addrVal(FILLER), alt.route], true);
+      // The cash this fill withdraws is taken from the shared budget right before it is sent (no wait in between).
+      const ticket = cash ? cashTake(cash, fill, idle) : null;
+      if (cash && !ticket) {
+        cashShort = true; // fills of other orders took the cash meanwhile: the largest piece still covered is next
+        cashReplan(plan, i, cash, cashRule);
+        continue;
+      }
+      const fvArgs = [new Address(kp.publicKey()).toScVal(), u32(o.id), i128(fill), addrVal(FILLER), alt.route];
+      const ra = await write(vault, "fill_via", fvArgs, true);
+      cashSettle(ticket, ra);
       if (ra.ok) {
         dirty.add(vault);
         if (sch) schedules.delete(key);
@@ -2955,6 +3161,7 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
         stuck.delete(key);
         failGuard.clear(key);
         routeMiss.delete(key);
+        cashWait.clear(key);
         if (ra.fee !== null) stats.feesStroop += ra.fee;
         log(`FILLED ${tag} ${fmt(fill)} ${sym(tin)} -> ${fmt(ra.value)} ${sym(tout)} via ${alt.text} (built-in route: ${qSoro > 0n ? fmt(qSoro) : "none"}) fee=${ra.fee !== null ? fmt(ra.fee) : "?"} XLM tx=${ra.hash}`);
         const left = remaining - fill;
@@ -2972,6 +3179,12 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
         return "busy";
       }
       if (ra.onchain) {
+        // A fill of the same ledger took the pool's cash first: not the order's fault, no pause, it waits for cash.
+        if (await cashRace(vault, "fill_via", fvArgs)) {
+          cashRaceSeen(tag, ra);
+          if (cash) cashBudget.exhaust(cash.key);
+          return cashWaiting(vault, o, tag, remaining, tin, cash, pc.pool);
+        }
         // The fee is paid already: no second transaction through the built-in route in the same round.
         await onchainFail(key, tag, ra);
         const rounds = restKey(key);
@@ -2981,6 +3194,12 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
       if (ra.code === 4 || ra.code === 5) {
         closed.add(key); // the order is no longer open, or has expired according to the chain
         return "closed";
+      }
+      // The pool has no cash for this withdrawal: not a route that missed. No route retry, no built-in route, no
+      // rest, no failure count; the order waits for cash and is looked at again on the next ledger.
+      if (isCashShortage(ra.code)) {
+        if (cash) cashBudget.exhaust(cash.key);
+        return cashWaiting(vault, o, tag, remaining, tin, cash, pc.pool);
       }
       if (ra.code === 16) return waiting(vault, o, tag, remaining, tin, "the trigger price (oracle) has not been reached yet");
       if (ra.code === 19) return waiting(vault, o, tag, remaining, tin, "no oracle price available");
@@ -3032,14 +3251,22 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
       }
     }
     fillTraceCtx.getStore()?.mark("quote");
+    const ticket = cash ? cashTake(cash, fill, idle) : null;
+    if (cash && !ticket) {
+      cashShort = true; // fills of other orders took the cash meanwhile: the largest piece still covered is next
+      cashReplan(plan, i, cash, cashRule);
+      continue;
+    }
     const single = () => write(vault, "execute", execArgs(fill, via), true);
     const r = pc.v8 ? await fillOrder(vault, o.id, fill, via, single) : await single();
+    cashSettle(ticket, r);
     dirty.add(vault); // whatever happened, read this vault's orders again on the next scan
     if (sch) schedules.delete(key); // the schedule moves when a part fills: read it again
     if (r.ok) {
       stats.fills++;
       stuck.delete(key);
       failGuard.clear(key);
+      cashWait.clear(key);
       if (r.fee !== null) stats.feesStroop += r.fee;
       log(
         `FILLED ${tag} ${fmt(fill)} ${sym(tin)} -> ${via ? `${sym(via)} -> ` : ""}${fmt(r.value)} ${sym(tout)}` +
@@ -3068,7 +3295,18 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
       closed.add(key); // the order is no longer open, or has expired according to the chain
       return "closed";
     }
+    // The pool has no cash for this withdrawal: no rest, no failure count, no notice; it waits for cash.
+    if (isCashShortage(r.code)) {
+      if (cash) cashBudget.exhaust(cash.key);
+      return cashWaiting(vault, o, tag, remaining, tin, cash, pc.pool);
+    }
     if (r.onchain) {
+      // A fill of the same ledger took the pool's cash first (its own simulation now says #1207): no pause, it waits.
+      if (await cashRace(vault, "execute", execArgs(fill, via))) {
+        cashRaceSeen(tag, r);
+        if (cash) cashBudget.exhaust(cash.key);
+        return cashWaiting(vault, o, tag, remaining, tin, cash, pc.pool);
+      }
       // The transaction got on chain and failed there (fee paid): counted towards the long pause and rested.
       await onchainFail(key, tag, r);
       const rounds = restKey(key);
@@ -3105,6 +3343,8 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
     }
     return "waiting";
   }
+  // Every size that would have gone was left out because fills of other orders took the cash first.
+  if (cashShort) return cashWaiting(vault, o, tag, remaining, tin, cash, pc.pool);
   return waiting(vault, o, tag, remaining, tin, note);
 }
 
@@ -3248,6 +3488,16 @@ async function tryCross(a, b, budget = null) {
     return "busy";
   }
   if (r.code === 4 || r.code === 5) return "no"; // one of the two orders is no longer open; both vaults are read again
+  // One side's pool has no cash for its withdrawal: not the pair's fault, no rest; the pool pass sizes both orders
+  // against the cash. Said at most every 10 minutes per pair.
+  if (isCashShortage(r.code)) {
+    const nk = `x:${a.key}|${b.key}`; // in lastNote; forgetClosed drops it with either order
+    if (!lastNote.has(nk) || Date.now() - lastNote.get(nk).at > 10 * 60_000) {
+      lastNote.set(nk, { at: Date.now() });
+      log(`cross ${tag}: a Blend pool has no cash for one side's withdrawal (${errText(r)}); the orders wait for cash in the pool pass`);
+    }
+    return "no";
+  }
   const k = `x:${a.key}|${b.key}`;
   if (r.onchain) {
     // Failed on chain (fee paid): counted towards the long pause of this pair.
@@ -3709,6 +3959,13 @@ async function scan() {
     }
   });
   for (const v of vaults) open += book.get(v)?.open.length ?? 0; // every vault, including the ones not read this scan
+  // Orders waiting for the pool's cash: one notice per reserve while they wait (at most hourly), one when it is over.
+  loopWatch.stage("scan: cash notices");
+  try {
+    await cashNotices();
+  } catch (e) {
+    log(`ERROR cash notices: ${e.message}`);
+  }
   loopWatch.stage("scan: balance");
   const balance = await low(() => keeperBalance());
   if (balance !== null && balance < LOW_BALANCE_XLM) {
@@ -3801,6 +4058,9 @@ function writeStatus() {
           sending_accounts: signers.length,
           batch_fills: BATCH ? `${batchFills} orders / ${batchTxs} transactions` : "off",
           crosses: CROSS ? crossFills : "off",
+          // Orders waiting for cash in a Blend pool, per "pool|token": how many, what they need, the pool's cash
+          // and utilization at the last read, since when ({} when none waits).
+          cash_wait: cashWait.summary((v) => fmt(v), now),
           skipped_by_local_estimate: localSkips,
           last_ttl: lastTtl ? new Date(lastTtl).toISOString() : null,
           // TTL upkeep (IORA-04): off when the keeper runs without --ttl; the age of the last full round without failures

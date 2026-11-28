@@ -115,6 +115,10 @@ describe("main loop end to end (fake RPC + fake Horizon)", { timeout: 400_000 * 
       assert.match(k.output(), /ledger stream: connected/);
       assert.match(k.output(), /first scan done in/);
       assert.equal(k.status().ledger_stream, "up");
+      // the fields the server's deploy check reads are still there, and the new cash_wait is empty (nothing waits)
+      const st = k.status();
+      for (const f of ["heartbeat", "pid", "last_scan"]) assert.ok(st[f], `status.json lost ${f}`);
+      assert.deepEqual(st.cash_wait, {});
     });
   });
 

@@ -1155,3 +1155,271 @@ export function ttlPageStarts(cached, last, len, page = 40) {
   if (cached && cached.last === String(last) && cached.len === Number(len) && Array.isArray(cached.froms)) return cached.froms;
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// The Blend pool's cash. A fill of an order whose sold token sits on Blend first withdraws it from the pool: a
+// version 7+ vault withdraws the fill less what it already holds of the token (`hold_sold`), the legacy order vault
+// the whole fill. Blend v2 refuses a withdrawal after which the reserve's utilization, rounded up to 7 decimals,
+// would be 100% or more (#1207 InvalidUtilRate; pool/src/pool/actions.rs apply_withdraw, reserve.rs
+// require_utilization_below_100). So the fills sent in one ledger may together take at most the reserve's cash
+// (supply - debt), less a small margin; the rest waits for cash.
+// ---------------------------------------------------------------------------
+
+/** Blend v2 InvalidUtilRate: for a fill, the pool has no cash for the withdrawal it starts with. */
+export const BLEND_NO_CASH = 1207;
+
+/** A fill that failed with this code waits for cash: no route retry, no rest, no failure count, no per-order notice. */
+export const isCashShortage = (code) => code === BLEND_NO_CASH;
+
+const R7 = 10_000_000n;
+const R12 = 1_000_000_000_000n;
+const YEAR_SEC = 31_536_000n;
+const ceilDiv = (a, b) => (a + b - 1n) / b;
+
+/** Blend v2 borrow rate (7 decimals) at utilization u7 (7 decimals) and ir_mod (7 decimals), as calc_accrual (interest.rs). */
+export function blendBorrowRate(config, u7, irMod = R7) {
+  const c = (k) => BigInt(config?.[k] ?? 0);
+  const util = c("util");
+  const ir = BigInt(irMod ?? R7);
+  const u = BigInt(u7);
+  if (util <= 0n) return 0n;
+  if (u <= util) return ceilDiv((c("r_base") + ceilDiv(c("r_one") * u, util)) * ir, R7);
+  const kink = 9_500_000n;
+  if (u <= kink) return ceilDiv((c("r_base") + c("r_one") + ceilDiv(c("r_two") * (u - util), kink - util)) * ir, R7);
+  return ceilDiv(c("r_three") * (u - kink), 500_000n) + ceilDiv((c("r_base") + c("r_one") + c("r_two")) * ir, R7);
+}
+
+/**
+ * The cash of a Blend reserve as `get_reserve` returns it (read by simulation, so accrued to that ledger): supply
+ * and debt rounded as Blend rounds them, `cash` = supply - debt, `util` (7 decimals, capped at 100%) and `max`,
+ * what fills may take in all and still pass `aheadSec` seconds later. The margin covers Blend's rounding (the
+ * utilization rounded up must stay below 100%: about 1e-7 of the debt, plus one b_token and one stroop) and the
+ * interest that accrues meanwhile (all of it, although only the backstop's share comes out of the cash).
+ */
+export function blendCash(reserve, { aheadSec = 60 } = {}) {
+  const d = reserve.data;
+  const bRate = BigInt(d.b_rate);
+  const supply = (BigInt(d.b_supply) * bRate) / R12;
+  const debt = ceilDiv(BigInt(d.d_supply) * BigInt(d.d_rate), R12);
+  const cash = supply - debt;
+  const util = debt === 0n ? 0n : debt >= supply ? R7 : ceilDiv(debt * R7, supply);
+  const rate = blendBorrowRate(reserve.config, util, d.ir_mod ?? R7);
+  const interest = ceilDiv(debt * rate * BigInt(Math.max(0, Math.round(aheadSec))), R7 * YEAR_SEC);
+  const margin = ceilDiv(debt, R7 - 1n) + interest + ceilDiv(bRate, R12) + 1n;
+  return { supply, debt, cash, util, margin, max: cash > margin ? cash - margin : 0n };
+}
+
+/**
+ * The budget per (pool, token) that every fill the keeper sends shares: the reserve's `max` read once per scan,
+ * less what fills of this scan have reserved (about to be sent, or in flight) and what fills that went through
+ * after the read still take. A lane reserves before it sends and releases what it did not use, so the fills sent
+ * in one ledger never add up to more than the cash. Amounts are what each fill withdraws from Blend.
+ */
+export class CashBudget {
+  constructor() {
+    this.keys = new Map(); // key -> { scan, ledger, cash, pending: Map(id -> amount), done: [{ amount, ledger, scan }], exhausted }
+    this.seq = 0;
+  }
+
+  entry(key) {
+    let e = this.keys.get(key);
+    if (!e) {
+      e = { scan: -1, ledger: 0, cash: null, pending: new Map(), done: [], exhausted: false };
+      this.keys.set(key, e);
+    }
+    return e;
+  }
+
+  /** True when `key` has no read for scan `scan` yet. */
+  needsRead(key, scan) {
+    const e = this.keys.get(key);
+    return !e || e.scan !== scan;
+  }
+
+  /** A read of the reserve (a `blendCash` result) as of `ledger`, for scan `scan`. Fills written up to that ledger are in it. */
+  setRead(key, scan, ledger, cash) {
+    const e = this.entry(key);
+    e.scan = scan;
+    e.ledger = Number(ledger) || 0;
+    e.cash = cash;
+    e.exhausted = false;
+    // A fill whose ledger is unknown stays counted until the read two scans later.
+    e.done = e.done.filter((x) => (x.ledger ? x.ledger > e.ledger : x.scan >= scan - 1));
+  }
+
+  /** The read of `key` ({ supply, debt, cash, util, margin, max }) or null. */
+  read(key) {
+    return this.keys.get(key)?.cash ?? null;
+  }
+
+  /** What fills may still take now; null before the first read. */
+  available(key) {
+    const e = this.keys.get(key);
+    if (!e || !e.cash) return null;
+    if (e.exhausted) return 0n;
+    let a = e.cash.max;
+    for (const v of e.pending.values()) a -= v;
+    for (const x of e.done) a -= x.amount;
+    return a > 0n ? a : 0n;
+  }
+
+  /** Takes `amount` from the budget if it covers it: a ticket to release or settle later, else null. */
+  reserve(key, amount) {
+    const a = this.available(key);
+    if (a === null || amount > a) return null;
+    const id = ++this.seq;
+    this.entry(key).pending.set(id, amount);
+    return { key, id, amount };
+  }
+
+  /** The fill was not sent, or it failed: its amount is free again. */
+  release(t) {
+    if (t) this.keys.get(t.key)?.pending.delete(t.id);
+  }
+
+  /** The fill went through (written in `ledger`): its amount stays taken until a read at that ledger or later. */
+  settle(t, ledger, scan) {
+    if (!t) return;
+    const e = this.keys.get(t.key);
+    if (!e) return;
+    e.pending.delete(t.id);
+    e.done.push({ amount: t.amount, ledger: Number(ledger) || 0, scan });
+  }
+
+  /** The chain said the pool has no cash (#1207): nothing more is taken from this budget until the next read. */
+  exhaust(key) {
+    this.entry(key).exhausted = true;
+  }
+}
+
+/**
+ * Fill sizes to try against a cash budget (what fills may withdraw from Blend now): the given sizes whose
+ * withdrawal fits (largest first), led by the largest piece the budget allows when that is larger. That piece is
+ * all that is left if it fits; otherwise it keeps at least `minFill` in the order and is itself at least `minFill`
+ * and `floor` (the vault's partial-fill rule; `floor`: the smallest fill the keeper sends). `idle`: what the vault
+ * already holds of the token, which the fill does not withdraw. `whole`: the order fills only whole (a scheduled
+ * part). Empty: nothing fits, the order waits for cash.
+ */
+export function cashSizes(sizes, { remaining, minFill, floor = minFill, budget, idle = 0n, whole = false }) {
+  const need = (s) => (s > idle ? s - idle : 0n);
+  const fits = sizes.filter((s) => need(s) <= budget);
+  if (whole) return fits;
+  let best = budget + idle;
+  if (best >= remaining) best = remaining;
+  else {
+    if (remaining - best < minFill) best = remaining - minFill;
+    if (best < minFill || best < floor) best = 0n;
+  }
+  return best > 0n && (fits.length === 0 || best > fits[0]) ? [best, ...fits] : fits;
+}
+
+/** A batch is worth sending only if its simulation fills at least one order (`fill_many` gives 0 for each that failed). */
+export function batchWorthSending(values) {
+  if (!Array.isArray(values)) return false;
+  return values.some((x) => {
+    try {
+      return BigInt(x ?? 0) > 0n;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * The orders that wait for cash, per (pool, token): for the status file and the notice. An order is marked every
+ * time it waits for cash; it leaves when it fills or closes (`clear`), or when it has not been marked for
+ * `expireMs` (it no longer waits: its price moved, it was cancelled, ...).
+ */
+export class CashWaitBoard {
+  constructor({ expireMs = 60_000, noticeAfterMs = 60_000 } = {}) {
+    this.expireMs = expireMs;
+    this.noticeAfterMs = noticeAfterMs;
+    this.keys = new Map(); // key -> { info, since, orders: Map(orderKey -> { amount, at }) }
+    this.where = new Map(); // orderKey -> key
+    this.noticed = new Map(); // key -> { since, info }: a waiting notice went out for this episode
+  }
+
+  /** `info`: { pool, asset, symbol, cash, util } (amounts in token units; util 7 decimals). */
+  mark(key, info, orderKey, amount, now = Date.now()) {
+    const prev = this.where.get(orderKey);
+    if (prev && prev !== key) this.clear(orderKey);
+    let e = this.keys.get(key);
+    if (!e) {
+      e = { info: {}, since: now, orders: new Map() };
+      this.keys.set(key, e);
+    }
+    e.info = { ...e.info, ...info };
+    e.orders.set(orderKey, { amount: BigInt(amount), at: now });
+    this.where.set(orderKey, key);
+  }
+
+  clear(orderKey) {
+    const key = this.where.get(orderKey);
+    if (!key) return;
+    this.where.delete(orderKey);
+    const e = this.keys.get(key);
+    if (!e) return;
+    e.orders.delete(orderKey);
+    if (!e.orders.size) this.keys.delete(key);
+  }
+
+  waiting(orderKey) {
+    return this.where.has(orderKey);
+  }
+
+  sweep(now = Date.now()) {
+    for (const [key, e] of this.keys) {
+      for (const [ok, o] of e.orders) {
+        if (now - o.at > this.expireMs) {
+          e.orders.delete(ok);
+          this.where.delete(ok);
+        }
+      }
+      if (!e.orders.size) this.keys.delete(key);
+    }
+  }
+
+  /** For status.json: { key: { pool, asset, symbol, orders, amount, cash, util, since } }; `fmt` shows an amount. */
+  summary(fmt = (v) => String(v), now = Date.now()) {
+    this.sweep(now);
+    const out = {};
+    for (const [key, e] of this.keys) {
+      let amount = 0n;
+      for (const o of e.orders.values()) amount += o.amount;
+      out[key] = {
+        pool: e.info.pool ?? null,
+        asset: e.info.asset ?? null,
+        symbol: e.info.symbol ?? null,
+        orders: e.orders.size,
+        amount: fmt(amount),
+        cash: e.info.cash !== undefined && e.info.cash !== null ? fmt(e.info.cash) : null,
+        util: e.info.util !== undefined && e.info.util !== null ? `${(Number(e.info.util) / 1e5).toFixed(2)}%` : null,
+        since: new Date(e.since).toISOString(),
+      };
+    }
+    return out;
+  }
+
+  /**
+   * The notices due now: { kind: "wait", key, orders, amount, info, since } for every key that has waited at least
+   * `noticeAfterMs` (the caller sends it at most hourly per key), and once { kind: "ok", key, info, waitedMs } for a
+   * key whose wait ended after a waiting notice.
+   */
+  notices(now = Date.now()) {
+    this.sweep(now);
+    const out = [];
+    for (const [key, e] of this.keys) {
+      if (now - e.since < this.noticeAfterMs) continue;
+      let amount = 0n;
+      for (const o of e.orders.values()) amount += o.amount;
+      out.push({ kind: "wait", key, orders: e.orders.size, amount, info: e.info, since: e.since });
+      if (!this.noticed.has(key)) this.noticed.set(key, { since: e.since, info: e.info });
+    }
+    for (const [key, n] of this.noticed) {
+      if (this.keys.has(key)) continue;
+      out.push({ kind: "ok", key, info: n.info, waitedMs: now - n.since });
+      this.noticed.delete(key);
+    }
+    return out;
+  }
+}
