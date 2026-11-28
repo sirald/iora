@@ -38,8 +38,9 @@ factor alarm is the early warning. Install it with `scripts/monitor/README.md`.
 Run as root on the server. The server layout is the keeper's (`scripts/server.sh`): user `iora`, code under
 `/opt/iora`, secrets in `/etc/iora`.
 
-1. Copy this directory to `/opt/iora/blend-borrower` and install its dependency:
-   `cd /opt/iora/blend-borrower && npm ci --omit=dev || npm install --omit=dev; chown -R root:iora /opt/iora/blend-borrower`
+1. Copy this directory to `/opt/iora/blend-borrower` and install its dependency, exactly at the versions of
+   package-lock.json and without install scripts (they would run as root; the dependencies need none):
+   `cd /opt/iora/blend-borrower && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && chown -R root:iora /opt/iora/blend-borrower`
 2. Generate the bot's key ON THE SERVER, straight into the env file (the secret is never printed):
    ```
    umask 027

@@ -110,7 +110,7 @@ secrets in `/etc/iora`. Testnet only.
 5. The check: its dependency (for the exchange check), the optional settings and the units. If the multi-coin
    borrower is not installed, put `BOTS=price-bot,borrower` in `/etc/iora/monitor.env`.
    ```
-   cd /opt/iora/monitor && (npm ci --omit=dev --no-audit --no-fund || npm install --omit=dev --no-audit --no-fund) && chown -R root:iora /opt/iora/monitor
+   cd /opt/iora/monitor && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && chown -R root:iora /opt/iora/monitor
    [ -f /etc/iora/monitor.env ] || install -m 640 -o root -g iora /opt/iora/monitor/monitor.env.example /etc/iora/monitor.env
    grep -c '^TELEGRAM_' /etc/iora/heartbeat.env    # 2: the chat is set
    cp /opt/iora/monitor/iora-bots-check.service /opt/iora/monitor/iora-bots-check.timer /etc/systemd/system/

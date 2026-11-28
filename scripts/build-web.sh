@@ -57,16 +57,17 @@ VITE_USDC_ISSUER=${USDC_ISSUER:-GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH
 EOF
 
 # 2) Dependencies and build
+# First time: exactly the versions of package-lock.json (with .npmrc for the JSR package), and no install scripts
+# (a browser build needs none; they would run code from every dependency on this computer).
 if [ ! -d node_modules/vite ]; then
-  npm install --no-audit --no-fund @stellar/stellar-sdk@latest @stellar/freighter-api@latest buffer@latest > /tmp/gk-web-npm.log 2>&1 \
-    && npm install --no-audit --no-fund -D vite@latest >> /tmp/gk-web-npm.log 2>&1 \
-    || { tail -20 /tmp/gk-web-npm.log; echo "npm install failed"; exit 1; }
+  npm ci --ignore-scripts --no-audit --no-fund > /tmp/gk-web-npm.log 2>&1 \
+    || { tail -20 /tmp/gk-web-npm.log; echo "npm ci failed. package-lock.json is written by npm 11; npm 10 reads it differently, so use Node 24 or newer."; exit 1; }
 fi
 # Multi-wallet support (Stellar Wallets Kit 2.7.1, from JSR; 2.8.0 brought a base-x advisory, so it stays pinned).
 # On by default (IORA_KIT=0 turns it off). REQUIRE_KIT=1: stop instead of building without it.
 export IORA_KIT="${IORA_KIT:-1}"
 if [ "$IORA_KIT" = "1" ] && [ ! -d node_modules/@creit-tech/stellar-wallets-kit ]; then
-  npx --yes jsr add @creit-tech/stellar-wallets-kit@2.7.1 >> /tmp/gk-web-npm.log 2>&1 \
+  npx --yes jsr@0.14.3 add @creit-tech/stellar-wallets-kit@2.7.1 >> /tmp/gk-web-npm.log 2>&1 \
     && echo "Multi-wallet support installed." \
     || echo "WARNING: the multi-wallet library (Stellar Wallets Kit) could not be installed."
 fi
@@ -98,18 +99,20 @@ echo "Multi-wallet support: $([ "$IORA_KIT" = "1" ] && echo ON || echo off)"
 echo "Build done: $(du -sh dist | cut -f1)"
 [ "$1" = "--build-only" ] && exit 0
 
-# 3) Cloudflare login
-if ! npx --yes wrangler@latest whoami 2>/dev/null | grep -qi "associated with the email\|account id"; then
+# 3) Cloudflare login. The Cloudflare CLI is pinned: a new release runs with the Cloudflare login, so a release is used
+# only once it has been out for about two weeks (WRANGLER=wrangler@x.y.z overrides it for one run).
+WRANGLER="${WRANGLER:-wrangler@4.162.0}"
+if ! npx --yes "$WRANGLER" whoami 2>/dev/null | grep -qi "associated with the email\|account id"; then
   echo
   echo "Cloudflare login: a link will appear below. Open it in a browser and choose 'Allow'."
   echo
-  npx --yes wrangler@latest login || { echo "Cloudflare login failed"; exit 1; }
+  npx --yes "$WRANGLER" login || { echo "Cloudflare login failed"; exit 1; }
 fi
 
 # 4) Project (create if missing) and publish
-npx --yes wrangler@latest pages project create "$PROJECT" --production-branch main > /dev/null 2>&1 || true
+npx --yes "$WRANGLER" pages project create "$PROJECT" --production-branch main > /dev/null 2>&1 || true
 echo "Publishing..."
-OUT=$(npx --yes wrangler@latest pages deploy dist --project-name "$PROJECT" --branch main --commit-dirty=true 2>&1)
+OUT=$(npx --yes "$WRANGLER" pages deploy dist --project-name "$PROJECT" --branch main --commit-dirty=true 2>&1)
 echo "$OUT" | tail -4
 # "https://<hash>.<name>.pages.dev" -> permanent address "https://<name>.pages.dev"
 URL=$(echo "$OUT" | grep -oE 'https://[a-z0-9]+\.[a-z0-9-]+\.pages\.dev' | tail -1 | sed -E 's#https://[a-z0-9]+\.#https://#')

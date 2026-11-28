@@ -53,7 +53,9 @@ stage_and_test() {
 set -e
 cd "$STAGE/keeper"
 cp -a /opt/iora/keeper/node_modules . 2>/dev/null || true
-cmp -s package-lock.json /opt/iora/keeper/package-lock.json || npm ci --no-audit --no-fund >/dev/null 2>&1
+# Exactly the versions of package-lock.json, and no install scripts: they would run as root (the keeper's
+# dependencies have none; one that needs a script fails these tests instead of running code at install).
+cmp -s package-lock.json /opt/iora/keeper/package-lock.json || npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1
 chown -R iora:iora "$STAGE"
 R=$(runuser -u iora -- env HOME=/tmp npm test 2>&1 | grep -E "^# (pass|fail) " | tr "\n" " ")
 echo "      node $(node -v): ${R:-no test summary}"
@@ -118,7 +120,9 @@ REMOTE
 install_and_restart() {
   $SSH 'bash -s' <<'REMOTE'
 set -e
-cd /opt/iora/keeper && { npm ci --omit=dev --no-audit --no-fund >/dev/null 2>&1 || npm install --omit=dev --no-audit --no-fund >/dev/null; }
+# Exactly the versions of package-lock.json (a second try instead of "npm install", which could pick newer versions)
+# and no install scripts, which would run as root.
+cd /opt/iora/keeper && { npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 || npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null; }
 chown -R iora:iora /opt/iora/keeper /opt/iora/testnet
 [ -f /opt/iora/keeper/.env ] && chmod 600 /opt/iora/keeper/.env
 # for wait_first_scan: the pid in status.json before the restart, and the restart time

@@ -11,7 +11,9 @@
 # sign-ups keep arriving on Telegram only.
 cd "$(dirname "$0")/.." || exit 1
 export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
-V="npx --yes vercel@latest"
+# The Vercel CLI, pinned and always run with a Linux Node (scripts/vercel-cli.sh).
+. scripts/vercel-cli.sh
+V=vercel_cli
 STORE=iora-beta
 
 $V whoami > /dev/null 2>&1 || { echo "Vercel login needed: run  bash scripts/deploy-web.sh  once, then try again."; exit 1; }

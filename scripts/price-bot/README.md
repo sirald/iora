@@ -94,8 +94,9 @@ at most every 12 hours). The script only tops up to the given amounts, so runnin
 Run as root on the server. The server layout is the keeper's (`scripts/server.sh`): user `iora`, code under
 `/opt/iora`, secrets in `/etc/iora`.
 
-1. Copy this directory to `/opt/iora/price-bot` (without `node_modules`) and install its dependency:
-   `cd /opt/iora/price-bot && (npm ci --omit=dev || npm install --omit=dev) && chown -R root:iora /opt/iora/price-bot`
+1. Copy this directory to `/opt/iora/price-bot` (without `node_modules`) and install its dependency, exactly at the
+   versions of package-lock.json and without install scripts (they would run as root; the dependencies need none):
+   `cd /opt/iora/price-bot && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && chown -R root:iora /opt/iora/price-bot`
 2. Generate the bot's key ON THE SERVER, straight into the env file. The secret is never printed:
    ```
    umask 027
