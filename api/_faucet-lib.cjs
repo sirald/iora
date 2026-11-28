@@ -91,8 +91,26 @@ function ipWait(rec, now) {
 }
 const ipTimes = (rec, now) => (rec && Array.isArray(rec.times) ? rec.times.filter((t) => Number.isFinite(t) && now - t < DAY) : []);
 const nextIp = (rec, now) => ({ times: [...ipTimes(rec, now), now] });
-/** Store key for an IP: a hash, so the store holds no raw IP addresses. */
-const ipKey = (ip) => crypto.createHash("sha256").update(`iora-faucet:${String(ip)}`).digest("hex").slice(0, 32);
+/**
+ * What the per-IP limit counts: an IPv4 address whole, an IPv6 address by its /64 network. One customer (a home, a
+ * phone, a server) normally holds a whole /64, so counting each IPv6 address on its own gave unlimited requests.
+ * An IPv4 address written as IPv6 (::ffff:a.b.c.d) counts as that IPv4 address. Anything else is counted as written.
+ */
+function ipScope(ip) {
+  const s = String(ip).trim().toLowerCase().split("%")[0];
+  const v4 = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (v4) return v4[1];
+  if (!s.includes(":")) return s;
+  const [head, tail] = s.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail === undefined ? null : tail ? tail.split(":") : [];
+  const parts = t === null ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  const net = parts.slice(0, 4);
+  if (net.length < 4 || !net.every((p) => /^[0-9a-f]{1,4}$/.test(p))) return s;
+  return `${net.map((p) => p.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+/** Store key for an IP (its /64 for IPv6): a hash, so the store holds no raw IP addresses. IPv4 keys are unchanged. */
+const ipKey = (ip) => crypto.createHash("sha256").update(`iora-faucet:${ipScope(ip)}`).digest("hex").slice(0, 32);
 /** The client IP from Vercel's x-forwarded-for (first entry). */
 const clientIp = (req) => String((req.headers && req.headers["x-forwarded-for"]) || (req.socket && req.socket.remoteAddress) || "?").split(",")[0].trim();
 
@@ -117,4 +135,4 @@ function verifyTicket(token, secret, now = Date.now()) {
 /** An invite-code ticket allows any wallet; a wallet ticket only its own wallet (as the gate in the app). */
 const ticketAllows = (sub, address) => sub === "code" || sub === address;
 
-module.exports = { DAY, TESTNET, LIMITS, validAddress, toStroops, fromStroops, faucetAmount, trustlineState, faucetShort, walletWait, ipWait, nextIp, ipKey, clientIp, verifyTicket, ticketAllows };
+module.exports = { DAY, TESTNET, LIMITS, validAddress, toStroops, fromStroops, faucetAmount, trustlineState, faucetShort, walletWait, ipWait, nextIp, ipScope, ipKey, clientIp, verifyTicket, ticketAllows };

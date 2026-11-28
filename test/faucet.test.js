@@ -68,6 +68,22 @@ test("IP key is a hash, not the address", () => {
   assert.equal(k, lib.ipKey("203.0.113.7"));
   assert.notEqual(k, lib.ipKey("203.0.113.8"));
   assert.equal(lib.clientIp({ headers: { "x-forwarded-for": "203.0.113.7, 10.0.0.1" } }), "203.0.113.7");
+  // IPv4 keys are what they were before (records already in the store keep counting)
+  assert.equal(k, crypto.createHash("sha256").update("iora-faucet:203.0.113.7").digest("hex").slice(0, 32));
+});
+
+test("an IPv6 client is counted by its /64 network, not address by address", () => {
+  assert.equal(lib.ipScope("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::/64");
+  assert.equal(lib.ipScope("2001:0DB8:0001:0002:ffff:ffff:ffff:ffff"), "2001:db8:1:2::/64");
+  assert.equal(lib.ipScope("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(lib.ipScope("fe80::1%eth0"), "fe80:0:0:0::/64");
+  assert.equal(lib.ipScope("::ffff:203.0.113.7"), "203.0.113.7");
+  assert.equal(lib.ipScope("203.0.113.7"), "203.0.113.7");
+  assert.equal(lib.ipScope("?"), "?");
+  // six addresses of one /64 share one key, so the limit of 3 a day applies to all of them together
+  const keys = new Set(["1", "2", "3", "a:b", "ffff:1", "1234:5678:9abc:def0"].map((s) => lib.ipKey(`2001:db8:1:2::${s}`)));
+  assert.equal(keys.size, 1);
+  assert.notEqual(lib.ipKey("2001:db8:1:2::1"), lib.ipKey("2001:db8:1:3::1"));
 });
 
 test("access ticket: same format as api/access.js; wallet tickets only for their wallet", () => {

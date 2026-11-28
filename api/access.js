@@ -40,17 +40,17 @@ module.exports = async (req, res) => {
   const secret = process.env.IORA_ACCESS_SECRET;
   if (!secret) return res.status(500).json({ ok: false, error: "not configured" });
 
+  // POST only: a ticket in a GET query string would end up in URLs and request logs (the site never sent one so).
+  if (req.method !== "POST") return res.status(405).json({ ok: false });
   let body = req.body || {};
   if (typeof body === "string") {
     try { body = JSON.parse(body); } catch { body = {}; }
   }
 
-  if (req.method === "GET" || body.token) {
-    const token = req.method === "GET" ? req.query && req.query.token : body.token;
-    const sub = verify(token, secret);
+  if (body.token) {
+    const sub = verify(body.token, secret);
     return res.status(200).json(sub ? { ok: true, sub } : { ok: false });
   }
-  if (req.method !== "POST") return res.status(405).json({ ok: false });
 
   const code = String(body.code || "").trim().toLowerCase().slice(0, 64);
   const address = String(body.address || "").trim().toUpperCase().slice(0, 56);

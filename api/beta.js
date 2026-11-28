@@ -5,7 +5,8 @@
 // Required environment variables: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (set by scripts/deploy-web.sh).
 // The store is created once with: bash scripts/beta.sh setup
 // Only form posts from our own site (browsers always add the Origin header).
-const ORIGINS = /^https:\/\/(iorafi\.com|www\.iorafi\.com|berthly[a-z0-9-]*\.vercel\.app)$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const { validAddress } = require("./_faucet-lib.cjs");
+const ORIGINS =/^https:\/\/(iorafi\.com|www\.iorafi\.com|berthly[a-z0-9-]*\.vercel\.app)$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 // Simple flood protection (per server instance): at most 3 sign-ups per IP in 10 minutes, 30 per hour in total.
 // The aim is to keep a flood of fake sign-ups from hitting Telegram's rate limit and delaying keeper alerts.
 const hits = new Map();
@@ -47,7 +48,9 @@ module.exports = async (req, res) => {
   // The form asks for two things only: an X (Twitter) handle and a Stellar address.
   const handle = String(body.x || "").trim().replace(/^@/, "");
   const wallet = String(body.wallet || "").trim().toUpperCase();
-  if (!/^G[A-Z2-7]{55}$/.test(wallet) || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) return res.status(400).json({ ok: false });
+  // A real Stellar address (checksum included), not just 56 letters: random strings would each add a file to the
+  // store that the faucet and the exchange share.
+  if (!validAddress(wallet) || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) return res.status(400).json({ ok: false });
   const token = process.env.TELEGRAM_BOT_TOKEN;
   // If a separate chat is configured, beta sign-ups go there (they do not mix with keeper alerts).
   const chat = process.env.TELEGRAM_BETA_CHAT_ID || process.env.TELEGRAM_CHAT_ID;
