@@ -62,6 +62,13 @@ test("each burn is paid once; a retry is answered or paid again only when safe",
   assert.equal(cv.retryDecision({ ...sending, maxTime: now / 1000 - 60 }, "missing", now), "resend");
 });
 
+test("a claim is counted against the wallet's cap before it is paid, once", () => {
+  assert.equal(cv.needsCount(null), false); // a new burn is counted on the "new" path
+  assert.equal(cv.needsCount({ status: "claimed" }), true); // claimed, count not recorded (lost race, stopped function)
+  assert.equal(cv.needsCount({ status: "claimed", counted: true }), false);
+  for (const status of ["sending", "failed", "done"]) assert.equal(cv.needsCount({ status }), false);
+});
+
 test("hash format", () => {
   assert.equal(cv.validHash("a".repeat(64)), true);
   assert.equal(cv.validHash("A".repeat(64)), false);

@@ -62,4 +62,12 @@ function retryDecision(rec, payState, now = Date.now()) {
   return "wait";
 }
 
-module.exports = { OLD_USDC_ISSUER, MAX_AGE, validHash, convertCap, burnOf, underCap, retryDecision };
+/**
+ * Must this burn still be added to the wallet's total before it is paid? Yes for a claim whose count was not
+ * recorded: the count is marked (`counted`) only after the wallet's total was written, so a claim that lost the race
+ * on the wallet's record, or was left behind by a stopped function, is counted on its retry. A record past "claimed"
+ * was counted before its payment was built.
+ */
+const needsCount = (rec) => !!rec && rec.status === "claimed" && rec.counted !== true;
+
+module.exports = { OLD_USDC_ISSUER, MAX_AGE, validHash, convertCap, burnOf, underCap, retryDecision, needsCount };

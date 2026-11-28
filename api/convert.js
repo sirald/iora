@@ -145,18 +145,20 @@ module.exports = async (req, res) => {
     }
     if (step === "wait") return fail(res, 409, "in_progress", { retryAfter: 30 });
     if (h.data && h.data.address !== address) return fail(res, 400, "tx_not_yours");
-    if (step === "new") {
-      // The wallet's total is counted once per burn, when it is first claimed.
+    hTag = h.etag;
+    // The wallet's total is counted once per burn, before anything is paid. A burn that was claimed but whose count
+    // did not land (several requests at once lost the race on the wallet's record, or the function stopped in
+    // between) is counted on its retry; until it is counted it is not paid. Without this, concurrent requests with
+    // different burns could each be claimed, only one counted, and the rest paid on retry past the cap.
+    if (step === "new" || cv.needsCount(h.data)) {
       const w = await readRec(blob, wPath);
       const total = w.data && /^\d+$/.test(String(w.data.total)) ? BigInt(w.data.total) : 0n;
       if (!cv.underCap(total, amount, cap)) return fail(res, 400, "wallet_cap", { left: lib.fromStroops(cap > total ? cap - total : 0n) });
       if (lib.faucetShort(faucet.balances, "USDC", issuer, amount)) return fail(res, 503, "faucet_low");
-      hTag = await writeRec(blob, hPath, { status: "claimed", address, amount, at: Date.now() }, null); // fails if another request got here first
+      if (step === "new") hTag = await writeRec(blob, hPath, { status: "claimed", address, amount, at: Date.now() }, null); // fails if another request got here first
       await writeRec(blob, wPath, { total: String(total + lib.toStroops(amount)) }, w.etag);
-    } else {
-      if (lib.faucetShort(faucet.balances, "USDC", issuer, amount)) return fail(res, 503, "faucet_low");
-      hTag = h.etag;
-    }
+      hTag = await writeRec(blob, hPath, { status: "claimed", address, amount, at: Date.now(), counted: true }, hTag);
+    } else if (lib.faucetShort(faucet.balances, "USDC", issuer, amount)) return fail(res, 503, "faucet_low");
   } catch (e) {
     console.error("convert store:", String((e && e.name) || "error"));
     return fail(res, 503, "store_busy"); // includes a lost race on the same hash: the client retries
