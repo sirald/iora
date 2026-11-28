@@ -43,9 +43,6 @@ VITE_STAY_NEWEST=${STAY_NEWEST:-1}
 VITE_VAULT_V=${VAULT_V:-3}
 VITE_MARKETS=${MARKETS:-}
 VITE_PAIRS=${PAIRS:-}
-# Pool guard: above this utilisation new deposits and orders stop. 0 on testnet (warn only), because the
-# Iora's own testnet pool is kept at 50-70% utilisation by the borrower bot, so it is on (UTIL_ENFORCE in testnet/addr.env).
-VITE_UTIL_ENFORCE=${UTIL_ENFORCE:-0}
 VITE_USDC=$USDC
 VITE_XLM=$XLM
 VITE_ROUTER=$ROUTER
