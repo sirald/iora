@@ -279,6 +279,16 @@ export function flushReads(all = false) {
     }
   } catch {}
 }
+/**
+ * Forget one read's answer: the copy kept in this browser and every shared one (main.js calls it for an answer that
+ * failed a check after it arrived, so that it is not served again). The slot is the one `readInfo` builds.
+ */
+export function forgetRead(contract, fn, args) {
+  flushReads();
+  try {
+    localStorage.removeItem(`${STORE}${contract}:${fn}:${xdr.ScVal.scvVec(args).toXDR("base64")}`);
+  } catch {}
+}
 // SDK versions expose XDR fields either as properties or as functions; both are read.
 const field = (o, k) => (o && typeof o[k] === "function" ? o[k]() : o?.[k]);
 function readInfo(tx) {

@@ -19,7 +19,8 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { getAddress, getNetwork, isAllowed, isConnected, requestAccess, signTransaction, WatchWalletChanges } from "@stellar/freighter-api";
-import { flushReads, makeServer, RPC_FALLBACK, RPC_PRIMARY, setReadPolicy } from "./rpc.js";
+import { flushReads, forgetRead, makeServer, RPC_FALLBACK, RPC_PRIMARY, setReadPolicy } from "./rpc.js";
+import { isVaultOf } from "./vault-address.js";
 import { COPY_LABEL, copied } from "./motion.js";
 import { makeQuote, quoteMismatch, routeProblem } from "./swap-quote.js";
 import { OLD_BLEND_USDC, coinLabel, planMove, stayNewest } from "./migrate.js";
@@ -526,7 +527,30 @@ async function read(contractId, method, args = []) {
   if (t.done) return t.done;
   if (t.custom) return t.custom();
   const r = await rawRead(t.id, t.method, t.args);
+  if (r.ok && t.method === "vault_of" && r.value != null && !vaultAnswerOk(t.id, t.args, r.value)) return vaultAnswerRefused(t);
   return r.ok && t.map ? { ok: true, value: t.map(r.value) } : r;
+}
+// Deposits, withdrawals and moves go to the address `vault_of` names, and that answer is kept in this browser for
+// good. So it is checked against the address the factory itself deploys the owner's vault at (vault-address.js);
+// an RPC server that names another contract (lying, broken, or a poisoned cache) is not believed, and its answer is
+// forgotten so that the next read asks again.
+function vaultAnswerOk(factory, args, value) {
+  try {
+    return isVaultOf(realId(factory), Address.fromScVal(args[0]).toString(), String(value), PASS);
+  } catch {
+    return false;
+  }
+}
+let vaultRefusedSaid = false;
+function vaultAnswerRefused(t) {
+  forgetRead(t.id, t.method, t.args);
+  if (!vaultRefusedSaid) {
+    vaultRefusedSaid = true;
+    try {
+      log("The network server named a vault address that is not your vault's, so it was not used and nothing was sent. Reload the page in a moment; if this repeats, the server may be faulty.", "err");
+    } catch {}
+  }
+  return { ok: false, error: "vault_of: the answer is not this owner's vault in this factory" };
 }
 
 // If the wallet never answers (the extension hung) the page must not stay on "transaction in progress" forever.
