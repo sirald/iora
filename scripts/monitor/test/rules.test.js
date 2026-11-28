@@ -217,7 +217,7 @@ test("borrower health factor below MIN_HF: an alarm with a debt and collateral s
   let p = one(run({ bots: { borrower: { status: borrowerStatus({ hf: 1.21, collateralUsd: 476.3, liabilitiesUsd: 393.6 }) } } }), "borrower:hf");
   assert.equal(p.level, "alarm");
   assert.equal(p.title, "USDC borrower: health factor below 1.3");
-  assert.match(p.text, /^USDC borrower: health factor 1\.210 is below 1\.3 \(effective collateral 476 USD, liabilities 394 USD; USDC debt 296 against 5,000 XLM\)\. Nothing liquidates/);
+  assert.match(p.text, /^USDC borrower: health factor 1\.210 is below 1\.3 \(effective collateral 476 USD, liabilities 394 USD; USDC debt 296 against 5,000 XLM\)\. Below 1 anyone can liquidate it/);
   const coins = { iETH: { debtUsd: 1350 }, iSOL: { debtUsd: 1200 }, XLM: { debtUsd: 0 }, iBTC: { active: false } };
   p = one(run({ bots: { "borrower-multi": { status: borrowerStatus({ hf: 1.1, usdc: undefined, coins }) } } }), "borrower-multi:hf");
   assert.match(p.text, /debts iETH 1,350 USD, iSOL 1,200 USD\)/);

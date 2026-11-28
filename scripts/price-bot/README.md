@@ -96,18 +96,22 @@ Run as root on the server. The server layout is the keeper's (`scripts/server.sh
 
 1. Copy this directory to `/opt/iora/price-bot` (without `node_modules`) and install its dependency, exactly at the
    versions of package-lock.json and without install scripts (they would run as root; the dependencies need none):
-   `cd /opt/iora/price-bot && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && chown -R root:iora /opt/iora/price-bot`
-2. Generate the bot's key ON THE SERVER, straight into the env file. The secret is never printed:
+   `cd /opt/iora/price-bot && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && chown -R root:iora /opt/iora/price-bot && chmod -R go-w /opt/iora/price-bot`
+2. Generate the bot's key ON THE SERVER, straight into the env file. The secret is never printed, and `set -C` refuses
+   to overwrite an env file that already holds a (funded) key:
    ```
    umask 027
    cd /opt/iora/price-bot
+   set -C
    node -e 'import("@stellar/stellar-sdk").then(({Keypair})=>{const k=Keypair.random();console.log("PRICE_BOT_SECRET="+k.secret()+"\nPRICE_BOT_ADDRESS="+k.publicKey())})' > /etc/iora/price-bot.env
+   set +C
    chown root:iora /etc/iora/price-bot.env && chmod 640 /etc/iora/price-bot.env
    grep PRICE_BOT_ADDRESS /etc/iora/price-bot.env
    ```
 3. Fund the account (testnet): `curl -s "https://friendbot.stellar.org/?addr=<PRICE_BOT_ADDRESS>" > /dev/null`.
 4. Add the trustlines (USDC + the five coins) and look at the decisions:
-   `cd /opt/iora/price-bot && set -a && . /etc/iora/price-bot.env && set +a && runuser -p -u iora -- node price-bot.js --setup --dry-run`
+   `(cd /opt/iora/price-bot && set -a && . /etc/iora/price-bot.env && set +a && runuser -p -u iora -- node price-bot.js --setup --dry-run)`
+   (the parentheses keep the secret out of your root shell once the command ends)
    Then run the same command without `--dry-run`. It adds the trustlines and may already trade with the XLM it has.
 5. On the development machine, fill the inventory:
    `bash scripts/price-bot/fund-bot.sh <PRICE_BOT_ADDRESS> 500 1500`
