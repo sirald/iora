@@ -12,6 +12,9 @@
 # If the cloud keeper is used afterwards:     bash scripts/keeper-github.sh   (repository secrets are entered again in the new repository)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Line endings: every git call uses core.autocrlf=true, as Git for Windows does (WSL's git does not read its config
+# and would otherwise commit CRLF copies of the files Git for Windows checked out). See github-backup.sh.
+git() { command git -c core.autocrlf=true "$@"; }
 
 command -v gh > /dev/null || { echo "gh (GitHub CLI) is not installed."; exit 1; }
 gh auth status > /dev/null 2>&1 || { echo "Log in to GitHub first: gh auth login"; exit 1; }
@@ -62,9 +65,6 @@ git checkout -q --orphan main
 git add -A
 git commit -q -F - <<MSG
 Iora: first public version
-
-Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01KvUZJ22R9Nf5uMwS9f5GYk
 MSG
 
 # 5) The new repository (private) and the push.

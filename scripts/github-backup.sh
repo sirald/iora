@@ -6,6 +6,11 @@
 # (If the repository does not exist yet it is created private; making it public is a setting on GitHub.)
 cd "$(dirname "$0")/.." || exit 1
 REPO="iora"
+# Line endings. Git for Windows checks text files out with CRLF (core.autocrlf=true in its own system config), and
+# WSL's git does not read that config: run from WSL it saw every such file as changed (118 on 28 Nov 2026), and
+# "git add -A" below would have pushed them all with CRLF. Every git call here uses core.autocrlf=true, as Git for
+# Windows does, so both store the same LF content; step 5 also stops if a file would change only in its line endings.
+git() { command git -c core.autocrlf=true "$@"; }
 
 # 1) GitHub CLI
 if ! command -v gh > /dev/null; then
@@ -50,6 +55,17 @@ LEAK="$LEAK$(git diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)(\
 if [ -n "$LEAK" ]; then
   echo "STOPPED: these files may contain a secret key; nothing was pushed:"
   echo "$LEAK"
+  git reset -q
+  exit 1
+fi
+# Line-ending check: stop if a file would change only in its line endings (CRLF <-> LF).
+EOL_ONLY=$(git diff --cached --name-only --diff-filter=M -z | while IFS= read -r -d '' f; do
+  git diff --cached --quiet --ignore-cr-at-eol -- "$f" && printf '%s\n' "$f"
+done)
+if [ -n "$EOL_ONLY" ]; then
+  echo "STOPPED: these files changed only in their line endings (CRLF/LF); nothing was pushed:"
+  echo "$EOL_ONLY" | head -20
+  echo "($(echo "$EOL_ONLY" | wc -l | tr -d ' ') files in all)"
   git reset -q
   exit 1
 fi
