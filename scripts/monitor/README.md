@@ -27,7 +27,7 @@ systemd `StateDirectory=`:
 | No successful run for too long | alarm | price bot 15 min, borrowers 45 min (`PRICE_BOT_MAX_AGE_MIN`, `BORROWER_MAX_AGE_MIN`) |
 | No status file (told only when it stays missing for the age limit, so a fresh install is quiet) | alarm | |
 | A pool more than `MAX_POOL_DEV` off the Reflector price, or not checked at all (no fresh oracle price), in each of the last `POOL_DEV_RUNS` runs. One bad run is normal | alarm | 1%, 3 runs |
-| A borrower's health factor below `MIN_HF`. Nothing liquidates positions in Iora's own pool, so this is the early warning | alarm | 1.3 (`MIN_HF`) |
+| A borrower's health factor below `MIN_HF`. Iora runs no liquidator for its own pool, but below 1 anyone can start a Blend liquidation auction, so this is the early warning | alarm | 1.3 (`MIN_HF`) |
 | The price bot's inventory warnings (`inventory low`, `inventory short`) | stock | the bot's `WARN_USDC` / `WARN_COIN_USD` |
 | A borrower's top-up warnings (wallet too small to repay, collateral short) | stock | |
 | The faucet `GDWNSK...SY47`: Circle USDC or XLM left (Horizon), the account gone (testnet reset) | stock | 2000 USDC, 50 XLM (`FAUCET_MIN_USDC`, `FAUCET_MIN_XLM`) |
@@ -83,12 +83,15 @@ secrets in `/etc/iora`. Testnet only.
    `node_modules` (this updates the two bots' code as well):
    ```
    . ./server.env
-   tar czf - --exclude=node_modules -C scripts monitor price-bot blend-borrower | ssh "$IORA_SERVER" 'tar xzf - -C /opt/iora --no-same-owner'
+   tar czf - --mode=go-w --owner=0 --group=0 --numeric-owner --exclude=node_modules --exclude='*.env' -C scripts monitor price-bot blend-borrower | ssh "$IORA_SERVER" 'tar xzf - -C /opt/iora --no-same-owner'
    ```
+   (`--mode=go-w`: seen from WSL, a Windows folder makes every file rwxrwxrwx, and root's tar keeps the archive's
+   modes; without it the bots' code would be writable by every user of the server.)
 2. On the server: the bots' units with `StateDirectory=` (the bots' code reads `STATE_DIRECTORY` and writes the
    status file there):
    ```
    chown -R root:iora /opt/iora/price-bot /opt/iora/blend-borrower /opt/iora/monitor
+   chmod -R go-w /opt/iora/price-bot /opt/iora/blend-borrower /opt/iora/monitor
    cp /opt/iora/price-bot/iora-price-bot.service /etc/systemd/system/
    cp /opt/iora/blend-borrower/iora-blend-borrower.service /etc/systemd/system/
    # only if the multi-coin borrower is installed:
@@ -110,7 +113,7 @@ secrets in `/etc/iora`. Testnet only.
 5. The check: its dependency (for the exchange check), the optional settings and the units. If the multi-coin
    borrower is not installed, put `BOTS=price-bot,borrower` in `/etc/iora/monitor.env`.
    ```
-   cd /opt/iora/monitor && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && chown -R root:iora /opt/iora/monitor
+   cd /opt/iora/monitor && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && chown -R root:iora /opt/iora/monitor && chmod -R go-w /opt/iora/monitor
    [ -f /etc/iora/monitor.env ] || install -m 640 -o root -g iora /opt/iora/monitor/monitor.env.example /etc/iora/monitor.env
    grep -c '^TELEGRAM_' /etc/iora/heartbeat.env    # 2: the chat is set
    cp /opt/iora/monitor/iora-bots-check.service /opt/iora/monitor/iora-bots-check.timer /etc/systemd/system/

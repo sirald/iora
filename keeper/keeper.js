@@ -93,6 +93,9 @@ import {
   viaPlan,
   withinFeeCap,
   xlmToStroops,
+  xlmSetting,
+  authAsked,
+  opsWithAuth,
 } from "./lib.js";
 
 // ---------------------------------------------------------------------------
@@ -284,11 +287,17 @@ const RPC_RETRY_MAX_SEC = Number(cfg.RPC_RETRY_MAX_SEC || 1800);
 // rests for FAIL_PAUSE_HOURS. Simulation failures cost nothing and are not counted here.
 const FAIL_PAUSE_AFTER = Math.max(1, Number(cfg.FAIL_PAUSE_AFTER || 3));
 const FAIL_PAUSE_HOURS = Number(cfg.FAIL_PAUSE_HOURS || 6);
+// A fee setting that is not a number keeps its default: a typo must not switch a cap off (lib.js xlmSetting).
+function feeXlm(name, def) {
+  const s = xlmSetting(cfg[name], def);
+  if (s.bad) console.error(`WARNING ${name} is not a number of XLM (${String(cfg[name]).slice(0, 40)}); the default ${def} is used`);
+  return s.value;
+}
 // Fee budgets (XLM, 0 = no limit): when one is used up no transaction is sent; the keeper keeps scanning.
-const MAX_FEE_XLM_PER_HOUR = Number(cfg.MAX_FEE_XLM_PER_HOUR || 50);
-const MAX_FEE_XLM_PER_ROUND = Number(cfg.MAX_FEE_XLM_PER_ROUND || 5);
+const MAX_FEE_XLM_PER_HOUR = feeXlm("MAX_FEE_XLM_PER_HOUR", 50);
+const MAX_FEE_XLM_PER_ROUND = feeXlm("MAX_FEE_XLM_PER_ROUND", 5);
 // The most one transaction may cost in total (inclusion + resource fee, XLM); a dearer one is not sent.
-const MAX_FEE_XLM = Number(cfg.MAX_FEE_XLM || 2);
+const MAX_FEE_XLM = feeXlm("MAX_FEE_XLM", 2);
 // The inclusion fee bid: this percentile of recent Soroban inclusion fees (getFeeStats), never below BASE_FEE.
 // p90 (was p70): a little headroom so a fill gets into the very next ledger; on an uncongested network every
 // percentile is the base fee anyway, and MAX_FEE_XLM still caps the total.
@@ -794,7 +803,7 @@ const failGuard = new FailureGuard({ threshold: FAIL_PAUSE_AFTER, pauseMs: FAIL_
 const feeBudget = new FeeBudget({ perHour: xlmToStroops(MAX_FEE_XLM_PER_HOUR), perRound: xlmToStroops(MAX_FEE_XLM_PER_ROUND) });
 const MAX_FEE_STROOPS = xlmToStroops(MAX_FEE_XLM);
 // TTL upkeep pays rent (a vault's code entry alone can cost a few XLM for 30 days), so it has its own, higher cap.
-const MAX_TTL_FEE_XLM = Number(cfg.MAX_TTL_FEE_XLM || 10);
+const MAX_TTL_FEE_XLM = feeXlm("MAX_TTL_FEE_XLM", 10);
 const MAX_TTL_FEE_STROOPS = xlmToStroops(MAX_TTL_FEE_XLM);
 let feeStatsCache = { at: 0, fee: Number(BASE_FEE) };
 
@@ -949,7 +958,10 @@ async function sendAndFollow(tx, hash, maxFee) {
       if (done) return done;
     }
   }
-  return { ok: false, hash: sent.hash, charged: 0, error: "timed out (the transaction expired and was not written to the chain)" };
+  // Not seen on chain before it expired. Only the RPC server says so, and a server that cannot see a transaction (or
+  // will not say) cannot show that it was not charged either: the fee budget counts it at its maximum fee, so that a
+  // faulty or lying server cannot make the keeper spend past its hourly budget.
+  return { ok: false, hash: sent.hash, charged: maxFee, error: "timed out (the transaction expired and was not written to the chain)" };
 }
 
 /**
@@ -959,6 +971,11 @@ async function sendAndFollow(tx, hash, maxFee) {
  * onchain=true: the transaction got on chain and FAILED there: its fee was paid.
  */
 async function submit(tx, signer = kp, { ttl = false } = {}) {
+  // The keeper's signature must cover its own transaction and nothing else (lib.js authAsked): a contract call that
+  // carries authorization entries would let them spend from the keeper's account. Checked on every path that signs.
+  if (opsWithAuth(tx.operations) > 0) {
+    return { ok: false, authAsked: true, error: "the transaction carries authorization entries in the keeper's name; not signed" };
+  }
   const maxFee = Number(tx.fee);
   if (!withinFeeCap(maxFee, ttl ? MAX_TTL_FEE_STROOPS : MAX_FEE_STROOPS)) {
     const capName = ttl ? `MAX_TTL_FEE_XLM=${MAX_TTL_FEE_XLM}` : `MAX_FEE_XLM=${MAX_FEE_XLM}`;
@@ -1045,6 +1062,9 @@ function write(contractId, method, callArgs, anySigner = false, { accept = null 
         const sim = await server.simulateTransaction(tx);
         fillTraceCtx.getStore()?.mark("sim");
         if (rpc.Api.isSimulationError(sim)) return { ok: false, error: sim.error, code: errCode(sim.error) };
+        // A simulation that wants the keeper to authorize anything is never sent (lib.js authAsked).
+        const asked = authAsked(sim.result && sim.result.auth);
+        if (asked) return { ok: false, authAsked: true, error: `${asked}; not sent` };
         if (accept) {
           const value = sim.result ? scValToNative(sim.result.retval) : undefined;
           if (!accept(value)) return { ok: false, skipped: true, value, error: "the simulation shows nothing to do; not sent" };
@@ -3548,6 +3568,8 @@ async function crossPass(vaults, maxMs = CROSS_MAX_MS) {
       if (BigInt(o.trigger_price ?? 0) > 0n) continue; // stop orders are left to the pool pass
       if (pc.v11 && schedules.get(key) !== null) continue; // scheduled orders (or not known yet) are left to the pool pass
       if (now > Number(o.expiry)) continue;
+      // dust orders: the same rule as the pool pass (a cross of two 1-unit orders would cost a fee and pay nothing)
+      if (BigInt(o.amount_in) < minFillFor(String(o.sell))) continue;
       const remaining = BigInt(o.amount_in) - BigInt(o.filled_in);
       if (remaining <= 0n) continue;
       mine.push({ vault: v, o, key, tin: String(o.sell), tout: String(o.buy), remaining, limit: BigInt(o.limit_price), minFill: BigInt(o.min_fill), fees: pc.fees });

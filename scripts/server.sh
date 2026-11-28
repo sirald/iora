@@ -34,7 +34,10 @@ code_tar() {
   done
   local ex=(--exclude=node_modules --exclude=keeper.log --exclude=keeper.lock)
   [ "$skip_state" = "1" ] && ex+=(--exclude=status.json)
-  tar czf - "${ex[@]}" "${files[@]}"
+  # --mode=go-w: in a Windows folder seen from WSL (/mnt/c) every file reads as rwxrwxrwx, and root's tar on the
+  # server keeps the modes of the archive. Without this the keeper's code (and the heartbeat script root may run)
+  # would be writable by every user of the server. The owner is not sent either.
+  tar czf - --mode=go-w --owner=0 --group=0 --numeric-owner "${ex[@]}" "${files[@]}"
 }
 
 copy_code() {
@@ -124,6 +127,8 @@ set -e
 # and no install scripts, which would run as root.
 cd /opt/iora/keeper && { npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 || npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null; }
 chown -R iora:iora /opt/iora/keeper /opt/iora/testnet
+# Nobody but the keeper's user may change its code or settings (earlier pushes from WSL left them rwxrwxrwx).
+chmod -R go-w /opt/iora/keeper /opt/iora/testnet
 [ -f /opt/iora/keeper/.env ] && chmod 600 /opt/iora/keeper/.env
 # for wait_first_scan: the pid in status.json before the restart, and the restart time
 node -e 'try { console.log(JSON.parse(require("fs").readFileSync("status.json", "utf8")).pid || 0); } catch { console.log(0); }' > /run/iora-keeper-old-pid
@@ -236,7 +241,7 @@ push)
   $SSH "STAGE='$STAGE' bash -s" <<'REMOTE'
 set -e
 cd "$STAGE"
-tar czf - --exclude=keeper/node_modules --exclude=keeper/status.json --exclude=keeper/keeper.lock --exclude=keeper/keeper.log * \
+tar czf - --mode=go-w --exclude=keeper/node_modules --exclude=keeper/status.json --exclude=keeper/keeper.lock --exclude=keeper/keeper.log * \
   | tar xzf - -C /opt/iora --no-same-owner
 cd / && rm -rf "$STAGE"
 REMOTE

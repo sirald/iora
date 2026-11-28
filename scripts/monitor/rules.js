@@ -329,12 +329,13 @@ export function debtSummary(st) {
 }
 
 function borrowerRules(bot, st, cfg, out, add) {
-  // Health factor after the last run (estimated when it sent something). Nothing liquidates our own pool, so this
-  // is the early warning. Unknown (missing price, or a failed run without a number): its state is kept.
+  // Health factor after the last run (estimated when it sent something). Iora runs no liquidator for its own pool, but
+  // Blend lets anyone start a liquidation auction once a position is below 1, so this is the early warning.
+  // Unknown (missing price, or a failed run without a number): its state is kept.
   if (finite(st.hf)) {
     if (st.hf < cfg.minHf) {
       add("hf", "alarm", `health factor below ${cfg.minHf}`,
-        `health factor ${st.hf.toFixed(3)} is below ${cfg.minHf} (${debtSummary(st)}). Nothing liquidates positions in Iora's Blend pool: repay or add collateral`);
+        `health factor ${st.hf.toFixed(3)} is below ${cfg.minHf} (${debtSummary(st)}). Below 1 anyone can liquidate it (Blend's auctions are open to all): repay or add collateral`);
     }
   } else if (st.ok !== true || st.pricesOk === false) out.unknown.push(`${bot.name}:hf`);
 

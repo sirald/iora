@@ -2,16 +2,26 @@
 # Install (as root, paths adjusted to the server):
 #   cp keeper/monitor/iora-keeper-heartbeat.{service,timer} /etc/systemd/system/
 #   systemctl daemon-reload && systemctl enable --now iora-keeper-heartbeat.timer
-# Without systemd, the same check from cron (every 2 minutes):
-#   */2 * * * * TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... /opt/iora/keeper/monitor/check-heartbeat.sh /opt/iora/keeper/status.json
+# It runs as the keeper's user, never as root: the script lives in the keeper's folder, which that user can write, so
+# a root unit would let anything running as the keeper become root. Nothing in the check needs root.
 [Unit]
 Description=Iora keeper heartbeat check
 
 [Service]
 Type=oneshot
+User=iora
+Group=iora
 # Change to the folder the keeper runs from on the server.
 WorkingDirectory=/opt/iora/keeper
 # A root-only file (chmod 600) with TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID and, optionally, MAX_AGE_SEC etc.
+# systemd reads it as root before the check starts, so it can stay root-only.
 EnvironmentFile=-/etc/iora/heartbeat.env
+# The last alarm is remembered in /var/lib/iora/heartbeat (passed to the script as STATE_DIRECTORY), not in /tmp.
+StateDirectory=iora/heartbeat
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/iora/keeper
 # An alarm exits 1, so the unit shows as failed in `systemctl --failed` too (a second, visible signal).
 ExecStart=/usr/bin/env bash /opt/iora/keeper/monitor/check-heartbeat.sh /opt/iora/keeper/status.json

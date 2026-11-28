@@ -30,8 +30,9 @@ price), the effective collateral and liabilities in USD, the USDC step's utilisa
 and per other coin its utilisation, target, supply APR, debt, supply and collateral (`coins`).
 
 The bots check (`scripts/monitor`, Telegram) reads it: no successful run for 45 minutes, failed runs, top-up warnings,
-and a health factor below 1.3 are told on Telegram. Nothing liquidates positions in Iora's own pool, so the health
-factor alarm is the early warning. Install it with `scripts/monitor/README.md`.
+and a health factor below 1.3 are told on Telegram. Iora runs no liquidator for its own pool, but Blend lets anyone
+start a liquidation auction once a position is below 1, so the health factor alarm is the early warning. Install it
+with `scripts/monitor/README.md`.
 
 ## Install on the server (done by the operator)
 
@@ -40,21 +41,25 @@ Run as root on the server. The server layout is the keeper's (`scripts/server.sh
 
 1. Copy this directory to `/opt/iora/blend-borrower` and install its dependency, exactly at the versions of
    package-lock.json and without install scripts (they would run as root; the dependencies need none):
-   `cd /opt/iora/blend-borrower && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && chown -R root:iora /opt/iora/blend-borrower`
-2. Generate the bot's key ON THE SERVER, straight into the env file (the secret is never printed):
+   `cd /opt/iora/blend-borrower && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && chown -R root:iora /opt/iora/blend-borrower && chmod -R go-w /opt/iora/blend-borrower`
+2. Generate the bot's key ON THE SERVER, straight into the env file (the secret is never printed; `set -C` refuses to
+   overwrite an env file that already holds a funded key):
    ```
    umask 027
    cd /opt/iora/blend-borrower
+   set -C
    node -e 'const {Keypair}=require("@stellar/stellar-sdk");const k=Keypair.random();console.log("BORROWER_SECRET="+k.secret()+"\nBORROWER_ADDRESS="+k.publicKey())' > /etc/iora/borrower.env
+   set +C
    grep '^BLEND_POOL=' borrower.env.example >> /etc/iora/borrower.env   # check it equals POOL in testnet/blend-pool.env
+   echo 'MULTI=off' >> /etc/iora/borrower.env   # the USDC bot stays USDC-only (MULTI is on by default and targets.json ships with the code)
    chown root:iora /etc/iora/borrower.env && chmod 640 /etc/iora/borrower.env
    grep BORROWER_ADDRESS /etc/iora/borrower.env
    ```
 3. Fund the account (testnet): `curl -s "https://friendbot.stellar.org/?addr=<BORROWER_ADDRESS>" > /dev/null`
    (10,000 XLM; the default `COLLATERAL_TARGET` is 5,000 XLM).
 4. First run, by hand, with the trustline:
-   `cd /opt/iora/blend-borrower && set -a && . /etc/iora/borrower.env && set +a && runuser -p -u iora -- node borrower.js --setup --dry-run`
-   then the same without `--dry-run`.
+   `(cd /opt/iora/blend-borrower && set -a && . /etc/iora/borrower.env && set +a && runuser -p -u iora -- node borrower.js --setup --dry-run)`
+   then the same without `--dry-run` (the parentheses keep the secret out of your root shell once the command ends).
 5. Timer:
    `cp iora-blend-borrower.service iora-blend-borrower.timer /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now iora-blend-borrower.timer`
    Logs: `journalctl -u iora-blend-borrower -n 50`. The last run: `cat /var/lib/iora/borrower/status.json`.
