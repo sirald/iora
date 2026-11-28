@@ -20,8 +20,9 @@
 #   MAX_TTL_AGE_H      last full TTL round older than this (hours) = alarm (default 48; the keeper runs one a day)
 #   REQUIRE_TTL        1 = alarm when the keeper runs without --ttl (default 1)
 #   TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID   where alarms go; without them the alarm only goes to stderr
-#   STATE_FILE         remembers the last alarm so the same one is sent at most once an hour
-#                      (default /tmp/iora-keeper-heartbeat.state)
+#   STATE_FILE         remembers the last alarm so the same one is sent at most once an hour (default: in the unit's
+#                      StateDirectory, which systemd passes as STATE_DIRECTORY; without systemd
+#                      /tmp/iora-keeper-heartbeat.state)
 # Exit code: 0 healthy, 1 alarm.
 set -u
 STATUS="${1:-$(dirname "$0")/../status.json}"
@@ -33,7 +34,7 @@ MAX_RPC_ERRORS="${MAX_RPC_ERRORS:-20}"
 MAX_FAILED_SCANS="${MAX_FAILED_SCANS:-10}"
 MAX_TTL_AGE_H="${MAX_TTL_AGE_H:-48}"
 REQUIRE_TTL="${REQUIRE_TTL:-1}"
-STATE_FILE="${STATE_FILE:-/tmp/iora-keeper-heartbeat.state}"
+STATE_FILE="${STATE_FILE:-${STATE_DIRECTORY:-/tmp}/iora-keeper-heartbeat.state}"
 
 problems=()
 
@@ -100,7 +101,10 @@ fi
 echo "$now $(printf '%s' "$key" | md5sum | cut -c1-12)" > "$STATE_FILE"
 
 if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
-  curl -s -m 10 -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-    --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=${msg}" || echo "telegram alert could not be sent" >&2
+  # The URL holds the bot token, so it goes to curl on stdin as a config line, not as an argument: arguments can be
+  # read by every user of the machine (ps, /proc/<pid>/cmdline). printf is a bash builtin and shows in no process.
+  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TELEGRAM_BOT_TOKEN" |
+    curl -s -m 10 -o /dev/null -K - --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=${msg}" ||
+    echo "telegram alert could not be sent" >&2
 fi
 exit 1
