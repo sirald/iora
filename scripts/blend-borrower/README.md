@@ -51,6 +51,7 @@ Run as root on the server. The server layout is the keeper's (`scripts/server.sh
    node -e 'const {Keypair}=require("@stellar/stellar-sdk");const k=Keypair.random();console.log("BORROWER_SECRET="+k.secret()+"\nBORROWER_ADDRESS="+k.publicKey())' > /etc/iora/borrower.env
    set +C
    grep '^BLEND_POOL=' borrower.env.example >> /etc/iora/borrower.env   # check it equals POOL in testnet/blend-pool.env
+   echo 'MULTI=off' >> /etc/iora/borrower.env   # the USDC bot stays USDC-only (MULTI is on by default and targets.json ships with the code)
    chown root:iora /etc/iora/borrower.env && chmod 640 /etc/iora/borrower.env
    grep BORROWER_ADDRESS /etc/iora/borrower.env
    ```
