@@ -100,7 +100,7 @@ const start = source.indexOf("const crossState = ");
 const end = source.indexOf("\n// ---------------------------------------------------------------------------", start);
 const extracted = source.slice(start, end).replace(/^const crossState = /m, "var crossState = ").replace(/^let crossStats = null;/m, "var crossStats = null;");
 
-function runCrossPass({ perVaultOrders = 24, vaults = 2, rounds = 1, limits = {} } = {}) {
+function runCrossPass({ perVaultOrders = 24, vaults = 2, rounds = 1, limits = {}, amount = S * 100n } = {}) {
   const book = new Map();
   const names = Array.from({ length: vaults }, (_, i) => `vault${i}`);
   names.forEach((vault, vi) => {
@@ -109,7 +109,7 @@ function runCrossPass({ perVaultOrders = 24, vaults = 2, rounds = 1, limits = {}
     const orders = new Map(
       open.map((id) => [
         id,
-        { id, sell, buy, amount_in: S * 100n, filled_in: 0n, limit_price: S, min_fill: S, trigger_price: 0n, expiry: BigInt(Math.floor(Date.now() / 1000) + 3600) },
+        { id, sell, buy, amount_in: amount, filled_in: 0n, limit_price: S, min_fill: amount < S ? amount : S, trigger_price: 0n, expiry: BigInt(Math.floor(Date.now() / 1000) + 3600) },
       ]),
     );
     book.set(vault, { open, orders });
@@ -143,6 +143,7 @@ function runCrossPass({ perVaultOrders = 24, vaults = 2, rounds = 1, limits = {}
     },
     log: () => {},
     short: (x) => x,
+    minFillFor: () => S / 10n, // the keeper's dust threshold (MIN_FILL_UNITS): 0.1 token here
   });
   vm.runInContext(extracted, ctx);
   const perRound = [];
@@ -173,5 +174,10 @@ describe("crossPass (keeper.js) under load", () => {
     const { calls } = await runCrossPass({ perVaultOrders: 24, vaults: 2, rounds: 6 });
     const leaders = new Set(calls.map((c) => c.split(">")[0]));
     assert.ok(leaders.size >= 20, `only ${leaders.size} orders led a pair in 6 scans`);
+  });
+
+  test("dust orders are never crossed (the pool pass's rule): two 1-unit orders cost a fee and pay nothing", async () => {
+    const { calls } = await runCrossPass({ perVaultOrders: 24, vaults: 2, rounds: 3, amount: 1n });
+    assert.equal(calls.length, 0);
   });
 });

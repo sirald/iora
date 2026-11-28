@@ -185,6 +185,39 @@ export function inclusionFeeFrom(stats, { base = 100, percentile = "p70", max = 
 /** True when a transaction's total fee (inclusion + resource, stroops) is within the cap (0 = no cap). */
 export const withinFeeCap = (totalFee, cap) => !(cap > 0) || Number(totalFee) <= cap;
 
+/**
+ * A fee setting in XLM: the number written, if it is 0 or more; otherwise the default. A typo such as "2 XLM" must not
+ * switch a cap off (it used to become 0, "no cap"); 0 still switches it off, but only when it is written as 0.
+ * Returns { value, bad } (bad: the text was not a number, the default is used).
+ */
+export function xlmSetting(raw, def) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") return { value: def, bad: false };
+  const n = Number(String(raw).trim());
+  return Number.isFinite(n) && n >= 0 ? { value: n, bad: false } : { value: def, bad: true };
+}
+
+// ---------------------------------------------------------------------------
+// Authorization: the keeper signs for nothing but its own transaction
+// ---------------------------------------------------------------------------
+
+/**
+ * No keeper write needs the keeper's authorization: execute, fill_via, cross, fill_many and a factory's extend_ttl
+ * call no require_auth on its address. Authorization entries in a simulation therefore mean that a contract in the
+ * call (or the RPC server itself) asks for the keeper's signature for something else, such as a token transfer out of
+ * the keeper's account. Entries with source-account credentials need no separate signature (the transaction's
+ * signature covers them), so signing such a transaction would authorize that transfer. It is never sent.
+ * `auth`: the simulation's `result.auth`. Returns null when there is nothing to authorize, else the reason.
+ */
+export function authAsked(auth) {
+  const n = Array.isArray(auth) ? auth.length : 0;
+  return n > 0 ? `the simulation asks the keeper to authorize ${n} call${n === 1 ? "" : "s"} in its name` : null;
+}
+
+/** How many contract-call operations of a transaction (`tx.operations`) carry authorization entries; 0 to be signed. */
+export function opsWithAuth(ops) {
+  return (Array.isArray(ops) ? ops : []).filter((o) => o && o.type === "invokeHostFunction" && Array.isArray(o.auth) && o.auth.length > 0).length;
+}
+
 /** True when a sendTransaction error result names a bad sequence number. */
 export const isBadSeq = (name) => /bad_?seq/i.test(String(name || ""));
 
