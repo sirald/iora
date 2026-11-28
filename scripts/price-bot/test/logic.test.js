@@ -77,6 +77,9 @@ test("stale or missing price, or an empty pool: nothing done", () => {
   const far = { ...base, sqrtPriceX96: sqrtX96For(0.2) };
   assert.equal(decide({ ...far, priceAge: 901 }, cfg).action, null);
   assert.equal(decide({ ...far, priceAge: undefined }, cfg).action, null);
+  // a timestamp a day in the future (a wrong oracle clock or feed) is not taken as fresh; a little skew is
+  assert.equal(decide({ ...far, priceAge: -86_400 }, cfg).action, null);
+  assert.notEqual(decide({ ...far, priceAge: -30 }, cfg).action, null);
   assert.equal(decide({ ...far, coinUsd: null }, cfg).action, null);
   assert.equal(decide({ ...far, usdcUsd: 0 }, cfg).action, null);
   assert.equal(decide({ ...far, liquidity: 0 }, cfg).action, null);

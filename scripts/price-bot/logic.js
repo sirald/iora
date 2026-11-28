@@ -37,6 +37,9 @@ export function swapToTarget(sqrtPriceX96, liquidity, target) {
   return null;
 }
 
+/** How far in the future an oracle timestamp may be (clock skew) before the price is not used. */
+export const FUTURE_SKEW_SEC = 60;
+
 /**
  * Decides one pool in one run.
  * state: {
@@ -61,8 +64,10 @@ export function decide(state, cfg) {
   if (state.coinUsd > 0 && state.walletCoin * state.coinUsd < cfg.warnCoinUsd)
     warnings.push(`inventory low: ${state.walletCoin.toFixed(7)} ${coin} = ${(state.walletCoin * state.coinUsd).toFixed(2)} USD (warn below ${cfg.warnCoinUsd} USD)`);
 
-  if (!(state.coinUsd > 0) || !(state.usdcUsd > 0) || !(state.priceAge <= cfg.maxAge)) {
-    notes.push(`${coin}: oracle price missing or stale (age ${state.priceAge ?? "?"} s, max ${cfg.maxAge}): nothing done`);
+  // A timestamp in the future (age below -60 s, more than clock skew) is no proof of a fresh price: the oracle's
+  // clock or the feed is wrong, so nothing is traded on it (it used to count as fresh).
+  if (!(state.coinUsd > 0) || !(state.usdcUsd > 0) || !(state.priceAge <= cfg.maxAge) || !(state.priceAge >= -FUTURE_SKEW_SEC)) {
+    notes.push(`${coin}: oracle price missing, stale or from the future (age ${state.priceAge ?? "?"} s, max ${cfg.maxAge}): nothing done`);
     return out;
   }
   if (!(Number(state.liquidity) > 0)) {

@@ -21,7 +21,9 @@ delfrom() { local k=$1 x=$2 cur new; cur=$(get "$k"); new=$(echo "$cur" | tr ','
 
 case "$1" in
   new)
-    C="IORA-$(head -c 64 /dev/urandom | base64 | tr -dc 'A-HJ-NP-Z2-9' | head -c 6)"
+    # 12 characters of 32 kinds: 60 bits. Six (30 bits) could be found by guessing at scale, and the server's delay
+    # on a wrong code does not slow down many requests sent at once.
+    C="IORA-$(head -c 64 /dev/urandom | base64 | tr -dc 'A-HJ-NP-Z2-9' | head -c 12)"
     addto IORA_ACCESS_CODES "$C" && echo "New invite code: $C" ;;
   code)
     [ -z "$2" ] && { echo "Usage: bash scripts/access.sh code YOURCODE"; exit 1; }
