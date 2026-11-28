@@ -67,12 +67,15 @@ setReadPolicy(({ contract, fn, empty }) => {
   return null;
 });
 const U = 10_000_000n;
-// Pool guard. Iora is also a place to trade: when an order fills, funds are withdrawn from Blend, and if most of
-// the pool is lent out both withdrawals and fills wait. So the limit is kept below Blend's own limit (95%).
-const UTIL_WARN = Number(import.meta.env.VITE_UTIL_WARN || 0.7); // warn above this utilisation
-const UTIL_STOP = Number(import.meta.env.VITE_UTIL_STOP || 0.8); // new deposits and orders stop above this utilisation
-const UTIL_ENFORCE = import.meta.env.VITE_UTIL_ENFORCE === "1"; // when off (testnet) it only warns
-const ORDER_SHARE = 0.25; // a single deposit or order is at most a quarter of what the pool can pay out at that moment
+// Pool notes. Iora is also a place to trade: when an order that sells a coin fills, that coin is withdrawn from Blend
+// first, and Blend refuses a withdrawal that would leave the pool 100% borrowed. So a withdrawal or fill larger than the
+// pool's cash waits until borrowers repay. Nothing is blocked here (user decision 15 Nov 2026), the site only informs.
+// Levels from the pool utilisation study of 28 Nov 2026: up to 85% every tested fill went through at once while the
+// vaults hold up to 30% of the pool, and 90% is the USDC reserve's max_util from 4 Dec (above it only withdrawals and
+// fills raise the utilisation).
+const UTIL_WARN = Number(import.meta.env.VITE_UTIL_WARN || 0.85); // "Busy pool" note from this utilisation
+const UTIL_STOP = Number(import.meta.env.VITE_UTIL_STOP || 0.9); // "Pool near its limit" note from this utilisation (nothing stops)
+const ORDER_SHARE = 0.25; // a note when one order is more than a quarter of what the pool can pay out at that moment
 const POOLSTAT = {}; // symbol -> { u, avail } (filled by loadPool)
 const mkSeen = new Map(); // Markets table: the price text read last, per cell
 
@@ -3681,17 +3684,17 @@ async function withdraw() {
   await call(vault, "withdraw", [i128(n)], `Withdraw ${fmt(n)} USDC`, VAULT_ERRORS);
 }
 
-/** Pool guard: a deposit or order is checked against what the pool can pay out at that moment and the utilisation limit. */
 /**
- * Pool warning (it used to block; user decision 15 Nov 2026: do not block, like other platforms, only inform).
- * If the action is above a quarter of what the pool can pay out at that moment, or the pool is very full, the user gets a note;
- * the action always goes ahead (returns true). If the pool has no cash, withdrawals and fills wait in the contract anyway.
+ * Pool note for a deposit or an order (it used to block; user decision 15 Nov 2026: do not block, like other platforms,
+ * only inform). An order above a quarter of what the pool can pay out at that moment, or any action while the pool is
+ * very full, gets a note; a deposit adds cash to the pool, so its size alone gets none. The action always goes ahead
+ * (returns true). If the pool has no cash, withdrawals and fills wait in the contract anyway.
  */
 function poolGuard(sym, units, what) {
   const p = POOLSTAT[sym];
   if (!p) return true;
   const cap = p.avail * ORDER_SHARE;
-  if (Number(units) / 1e7 > cap) {
+  if (what !== "deposit" && Number(units) / 1e7 > cap) {
     log(`Heads up: only ${compact(p.avail)} ${sym} can be paid out of the Blend pool right now, and this ${what} is a large part of it. It may have to wait before it can be withdrawn or filled.`);
   } else if (p.u >= UTIL_STOP) {
     log(`Heads up: the ${sym} pool on Blend is ${(p.u * 100).toFixed(0)}% borrowed. Withdrawals and fills may have to wait until borrowers repay.`);
@@ -3705,7 +3708,7 @@ function paintPoolNotes() {
     el.hidden = !(p && p.u >= UTIL_WARN);
     if (el.hidden) continue;
     const stop = p.u >= UTIL_STOP;
-    el.innerHTML = `<b>${stop ? "Pool near its limit." : "Busy pool."}</b> ${(p.u * 100).toFixed(0)}% of the ${sym} on Blend is borrowed, so only ${compact(p.avail)} ${sym} can be paid out right now. ${stop && UTIL_ENFORCE ? "New deposits and orders are paused until this falls; withdrawals and open orders are not affected." : "Withdrawals and fills can wait while it is this busy."}`;
+    el.innerHTML = `<b>${stop ? "Pool near its limit." : "Busy pool."}</b> ${(p.u * 100).toFixed(0)}% of the ${sym} on Blend is borrowed, so only ${compact(p.avail)} ${sym} can be paid out right now. A withdrawal or fill larger than that waits until borrowers repay${stop ? "; rates are high at this level, which usually brings cash back soon." : "."}`;
   }
 }
 
