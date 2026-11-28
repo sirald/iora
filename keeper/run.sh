@@ -8,10 +8,9 @@ export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
 
 if [ ! -d node_modules/@stellar/stellar-sdk ]; then
   echo "Installing dependencies..."
-  # Installs the versions in the lock file (@latest could break the keeper on an SDK update).
-  { [ -f package-lock.json ] && npm ci --no-audit --no-fund > /dev/null 2>&1; } \
-    || npm install --no-audit --no-fund > /dev/null 2>&1 \
-    || { echo "npm install failed"; exit 1; }
+  # Exactly the versions in the lock file and no install scripts (the keeper's dependencies need none); no fallback to
+  # "npm install", which could pick newer versions. The keeper key is in this process's environment right after.
+  npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1 || { echo "npm ci failed (is keeper/package-lock.json there?)"; exit 1; }
 fi
 
 # A second keeper with the same key is refused by keeper.js itself (lock file keeper/keeper.lock holding its PID;

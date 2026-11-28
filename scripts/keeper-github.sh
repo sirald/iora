@@ -17,8 +17,9 @@ if ! gh auth status 2>&1 | grep -q "workflow"; then
   gh auth refresh -h github.com -s workflow || { echo "The scope was not granted"; exit 1; }
 fi
 
-# 2) Put the workflow file in place and push the code
-mkdir -p .github/workflows && cp scripts/keeper-workflow.yml .github/workflows/keeper.yml
+# 2) Put the workflow file in place (only if it is missing: the committed one is the current version, and an older
+#    copy over it would bring back the split concurrency groups of IORA-07) and push the code
+mkdir -p .github/workflows && { [ -f .github/workflows/keeper.yml ] || cp scripts/keeper-workflow.yml .github/workflows/keeper.yml; }
 bash scripts/github-backup.sh || exit 1
 LOGIN=$(gh api user --jq .login)
 REPO="$LOGIN/iora"

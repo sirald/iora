@@ -6,7 +6,7 @@ name: keeper
 on:
   schedule:
     - cron: "*/5 * * * *"   # scan and fill (GitHub may delay scheduled runs by a few minutes)
-    - cron: "17 3 * * *"    # once a day: also extend storage TTL of vaults and orders
+    - cron: "17 3 * * *"    # an extra run at the daily TTL time (any run after 03:15 UTC can do the day's TTL)
   workflow_dispatch:
     inputs:
       ttl:
@@ -14,9 +14,13 @@ on:
         type: boolean
         default: false
 
-# Scans and the daily TTL run use separate groups, so a queued TTL run is not displaced by a scan.
+# Scans and the daily TTL run share ONE group: they use the same key, and two runs at once would collide on
+# sequence numbers (IORA-07). In one group GitHub keeps one running and one waiting run and a newer waiting run
+# replaces an older one, so a waiting TTL run can be dropped. The day's TTL upkeep therefore does not depend on one
+# particular run: the first run after 03:15 UTC that finds no "done today" marker in the Actions cache does it, and
+# the marker is saved only when that run succeeds (a failed TTL round makes keeper.js exit 2: the next run tries again).
 concurrency:
-  group: keeper-${{ (github.event.schedule == '17 3 * * *' || inputs.ttl) && 'ttl' || 'scan' }}
+  group: keeper
   cancel-in-progress: false
 
 permissions:
@@ -28,7 +32,7 @@ jobs:
     # That way it never runs alongside a keeper on a local machine, which would collide and waste Actions minutes.
     if: ${{ github.event_name == 'workflow_dispatch' || vars.KEEPER_CLOUD == '1' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: keeper
@@ -37,15 +41,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Exactly the versions of package-lock.json and no install scripts: the next step runs with KEEPER_SECRET, so
+      # nothing may fall back to "npm install" (newer versions) or run a package's own code at install time.
       - name: Install
-        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Today (UTC)
+        id: day
+        run: echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      - name: Was today's TTL upkeep done?
+        id: ttl
+        uses: actions/cache@v4
+        with:
+          path: keeper/.ttl-done
+          key: keeper-ttl-${{ steps.day.outputs.date }}
       - name: Scan and fill
         env:
           KEEPER_SECRET: ${{ secrets.KEEPER_SECRET }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TTL_DONE_TODAY: ${{ steps.ttl.outputs.cache-hit }}
         run: |
           if [ -z "$KEEPER_SECRET" ]; then echo "KEEPER_SECRET secret is not set"; exit 1; fi
           FLAGS="--once"
-          if [ "${{ github.event.schedule }}" = "17 3 * * *" ] || [ "${{ inputs.ttl }}" = "true" ]; then FLAGS="$FLAGS --ttl"; fi
+          HM=$(date -u +%H%M)
+          if [ "${{ inputs.ttl }}" = "true" ] || { [ "$TTL_DONE_TODAY" != "true" ] && [ "$HM" -ge 0315 ]; }; then FLAGS="$FLAGS --ttl"; fi
+          echo "flags: $FLAGS (TTL done today: ${TTL_DONE_TODAY:-false})"
           node keeper.js $FLAGS
+          # reached only if keeper.js succeeded; the cache step saves this marker at the end of a successful job
+          case "$FLAGS" in *--ttl*) date -u > .ttl-done ;; esac
