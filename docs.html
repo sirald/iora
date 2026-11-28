@@ -384,9 +384,11 @@
                 <li>Put the pool on ice or freeze it. That stops new borrowing (and, when frozen, new deposits); repaying and
                   withdrawing keep working.</li>
                 <li>Change where the pool gets its prices. The pool reads prices through Iora's oracle adapter, which takes them
-                  from the Reflector oracle. The adapter's admin, also Iora, can change which price feed a coin uses or point
-                  the adapter at another source, and that takes effect at once. A wrong price could let a borrower take out
-                  more than their collateral is worth.</li>
+                  from the Reflector oracle. The adapter's admin, also Iora, can change which price feed a coin uses, point
+                  the adapter at another source or replace the adapter's code, and that takes effect at once. A wrong price
+                  could let a borrower take out more than their collateral is worth. Your vault's DCA plans read the same
+                  prices: a plan with no price limit is held only to the oracle price, so while that price is wrong its
+                  parts can fill at the wrong price. Give a plan a price limit to cap that.</li>
               </ul>
               <p>
                 On testnet all of these roles are held by a single Iora key. Most of the borrowing in the pool comes from
