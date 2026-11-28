@@ -58,8 +58,13 @@ test("each burn is paid once; a retry is answered or paid again only when safe",
   assert.equal(cv.retryDecision(sending, "success", now), "done");
   assert.equal(cv.retryDecision(sending, "failed", now), "resend");
   assert.equal(cv.retryDecision(sending, null, now), "wait"); // Horizon unreadable: unknown
-  assert.equal(cv.retryDecision(sending, "missing", now), "wait"); // not 30 s past its time bound yet
-  assert.equal(cv.retryDecision({ ...sending, maxTime: now / 1000 - 60 }, "missing", now), "resend");
+  assert.equal(cv.retryDecision(sending, "missing", now, now), "wait"); // not 30 s past its time bound yet
+  const old = { ...sending, maxTime: now / 1000 - 60 };
+  assert.equal(cv.retryDecision(old, "missing", now, now - 1000), "resend"); // Horizon has a ledger closed after the bound
+  // Horizon behind (its newest ledger closed before the payment's time bound): "not found" proves nothing, so the
+  // payment, which may be in a ledger Horizon has not taken in yet, is not sent a second time.
+  assert.equal(cv.retryDecision(old, "missing", now, old.maxTime * 1000 - 5000), "wait");
+  assert.equal(cv.retryDecision(old, "missing", now), "wait"); // Horizon's ledger time unknown
 });
 
 test("a claim is counted against the wallet's cap before it is paid, once", () => {

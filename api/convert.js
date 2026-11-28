@@ -106,10 +106,13 @@ module.exports = async (req, res) => {
   } catch {
     return fail(res, 503, "store_busy");
   }
-  let amount, target, faucet;
+  let amount, target, faucet, ingestedAt;
   try {
     const root = await horizonJson(`${horizonUrl}/`);
     if (!root || root.network_passphrase !== lib.TESTNET) return fail(res, 503, "not_testnet");
+    // The close time of the newest ledger Horizon has taken in: a payment Horizon does not know is only certainly
+    // not applied once Horizon has taken in a ledger closed after the payment's time bound.
+    ingestedAt = Date.parse(root.history_latest_ledger_closed_at || "");
     const tx = await horizonJson(`${horizonUrl}/transactions/${hash}`);
     if (!tx) return fail(res, 404, "tx_not_found"); // Horizon can be a few seconds behind: the client retries
     const ops = await horizonJson(`${horizonUrl}/transactions/${hash}/operations?limit=200`);
@@ -138,7 +141,7 @@ module.exports = async (req, res) => {
       const p = await horizonJson(`${horizonUrl}/transactions/${h.data.payHash}`).catch(() => undefined);
       payState = p === undefined ? null : p === null ? "missing" : p.successful ? "success" : "failed";
     }
-    const step = cv.retryDecision(h.data, payState);
+    const step = cv.retryDecision(h.data, payState, Date.now(), ingestedAt);
     if (step === "done") {
       if (h.data.status !== "done") await writeRec(blob, hPath, { ...h.data, status: "done" }, h.etag).catch(() => {});
       return res.status(200).json({ ok: true, hash: h.data.payHash, amount: h.data.amount, again: true });

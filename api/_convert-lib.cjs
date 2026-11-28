@@ -51,14 +51,18 @@ const underCap = (total, amount, cap) => BigInt(total || 0) + toStroops(amount) 
  *   "done"   already paid: answer with the earlier payment (so a retry after a lost answer is harmless);
  *   "resend" the earlier payment certainly did not apply (rejected, or expired without being in the ledger): pay again;
  *   "wait"   the earlier payment may still apply: ask the client to retry later.
+ * `ingestedAt` (ms): close time of the newest ledger Horizon has taken in. "Not found" proves nothing while Horizon
+ * is behind: only once it has taken in a ledger closed after the payment's time bound (and 30 s have passed) can the
+ * payment be known not to have applied. Without that time the answer is "wait", never a second payment.
  */
-function retryDecision(rec, payState, now = Date.now()) {
+function retryDecision(rec, payState, now = Date.now(), ingestedAt = NaN) {
   if (!rec) return "new";
   if (rec.status === "done") return "done";
   if (rec.status === "failed" || rec.status === "claimed") return "resend"; // claimed: no payment was built yet
   if (payState === "success") return "done";
   if (payState === "failed") return "resend";
-  if (payState === "missing" && Number.isFinite(rec.maxTime) && now > rec.maxTime * 1000 + 30_000) return "resend";
+  const bound = Number.isFinite(rec.maxTime) ? rec.maxTime * 1000 : NaN;
+  if (payState === "missing" && now > bound + 30_000 && Number.isFinite(ingestedAt) && ingestedAt > bound) return "resend";
   return "wait";
 }
 
