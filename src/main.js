@@ -28,7 +28,7 @@ import { PART, planMove as planMoverCall, planOrderVaultMoves, sortCoins, splitP
 import { candlesToPoints, historyCaption, historyCoin, joinHistory } from "./history.js";
 import { coinBlurb, coinStyle, gapFrom, interestTag, MAX_GAP, markFar, pickPrice, refKind, reflectorPrice, reservesFromEvent, testnetNote, venueLine } from "./prices.js";
 import { SUGGESTED, capabilityOf, createNetWait, mustCheck, networkName, networkState, noSwitchIds } from "./network.js";
-import { pendingAdd, pendingDrop, pendingParse, pendingTooOld, txVerdict } from "./tx-status.js";
+import { hashOk, pendingAdd, pendingDrop, pendingParse, pendingTooOld, txVerdict } from "./tx-status.js";
 import { hfClass, hfText, lpMax as lpMaxOf, lpSafeMax as lpSafeMaxOf, lpTotals as lpTotalsOf } from "./lend.js";
 import { StellarWalletsKit } from "swk-sdk";
 import { defaultModules } from "swk-modules";
@@ -593,7 +593,11 @@ const pendingSave = (list) => {
   } catch {}
 };
 const pendingForget = (hash) => pendingSave(pendingDrop(pendingLoad(), hash));
-const txLink = (hash) => `<a href="${EXPLORER}/tx/${hash}" target="_blank" rel="noopener">${short(hash)}</a>`;
+// Transaction hashes come from RPC servers, our functions and this browser's store, and they end up in HTML: only a
+// real hash (64 hex digits, tx-status.js hashOk) becomes a link; anything else is not put on the page at all.
+const txLink = (hash) => (hashOk(hash) ? `<a href="${EXPLORER}/tx/${hashOk(hash)}" target="_blank" rel="noopener">${short(hashOk(hash))}</a>` : "(no transaction link)");
+/** The word "transaction" as an explorer link, or as plain text when `hash` is not a transaction hash. */
+const txWord = (hash) => (hashOk(hash) ? `<a href="${EXPLORER}/tx/${hashOk(hash)}" target="_blank" rel="noopener">transaction</a>` : "transaction");
 const tracking = new Set(); // hashes signAndSendNow is following right now
 async function signAndSendNow(tx, label) {
   let signed;
@@ -621,36 +625,41 @@ async function signAndSendNow(tx, label) {
   if (!signed || !signed.signedTxXdr) throw new Error("Signature rejected");
   atWallet = false; // signed: from here on the network is working, not the wallet
   const ready = TransactionBuilder.fromXDR(signed.signedTxXdr, PASS);
+  // The hash of what the wallet signed, worked out here: a wallet may have changed the fee or the sequence number
+  // (then it is not the hash of `tx`), and the RPC server's word is not needed for it. (In the browser build hash()
+  // is a Uint8Array, so the hex is made by hand.) Errors after sending carry it as `hash`.
+  const hash = [...ready.hash()].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const fail = (message) => Object.assign(new Error(message), { hash });
   const sent = await server.sendTransaction(ready);
   if (sent.status === "TRY_AGAIN_LATER") throw new Error("The network is busy and did not accept the transaction. Nothing was sent; try again in a moment.");
   if (sent.status === "ERROR") throw new Error("Could not submit the transaction");
   // The transaction is valid until its time bound (180 s): it is followed until the network shows that time has
   // passed. A read error or "not found yet" proves nothing, so without a final answer the outcome is reported as
   // unknown, never as "safe to try again"; the hash stays saved and is settled later (reconcilePending).
-  const link = txLink(sent.hash);
+  const link = txLink(hash);
   const at = Math.floor(Date.now() / 1000);
   const maxTime = Number((ready.timeBounds && ready.timeBounds.maxTime) || 0);
-  pendingSave(pendingAdd(pendingLoad(), { hash: sent.hash, label: String(label), at, maxTime, wallet: me }));
-  tracking.add(sent.hash);
+  pendingSave(pendingAdd(pendingLoad(), { hash, label: String(label), at, maxTime, wallet: me }));
+  tracking.add(hash);
   try {
     const deadline = Date.now() + Math.min(15 * 60_000, Math.max(195_000, (maxTime - at + 30) * 1000));
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 1000));
       let r = null;
       try {
-        r = await server.getTransaction(sent.hash);
+        r = await server.getTransaction(hash);
       } catch {}
       const v = txVerdict(r, { at, maxTime });
       if (v === "pending") continue;
-      pendingForget(sent.hash);
-      if (v === "success") return { hash: sent.hash, value: r.returnValue ? scValToNative(r.returnValue) : undefined };
-      if (v === "failed") throw new Error(`Transaction failed on-chain (${link})`);
-      throw new Error(`The transaction expired without being applied (${link}). Nothing changed, so it is safe to try again.`);
+      pendingForget(hash);
+      if (v === "success") return { hash, value: r.returnValue ? scValToNative(r.returnValue) : undefined };
+      if (v === "failed") throw fail(`Transaction failed on-chain (${link})`);
+      throw fail(`The transaction expired without being applied (${link}). Nothing changed, so it is safe to try again.`);
     }
   } finally {
-    tracking.delete(sent.hash);
+    tracking.delete(hash);
   }
-  throw new Error(
+  throw fail(
     `Status unknown: the network has not confirmed this transaction yet (${link}). It may still have gone through, so do not send it again yet. Iora keeps checking and will report the result here; you can also open the link.`,
   );
 }
@@ -855,7 +864,7 @@ async function call(contractId, method, args, label, errors) {
     if (method === "create_vault") padVaultSlots(sim);
     const res = await signAndSend(rpc.assembleTransaction(tx, sim).build(), label);
     if (method === "create_vault") flushReads(true);
-    log(`${label}: done · <a href="${EXPLORER}/tx/${res.hash}" target="_blank" rel="noopener">transaction</a>`, "ok");
+    log(`${label}: done · ${txWord(res.hash)}`, "ok");
     return res;
   } catch (e) {
     const msg = String((e && e.message) || e);
@@ -1754,13 +1763,22 @@ async function exchangeOldUsdc(amount) {
     .setTimeout(180)
     .build();
   // tx.hash() is a Uint8Array in the browser build (its toString ignores "hex"), so the hex is made by hand
-  const hash = [...tx.hash()].map((b) => b.toString(16).padStart(2, "0")).join("");
+  let hash = [...tx.hash()].map((b) => b.toString(16).padStart(2, "0")).join("");
   // Kept before signing: if the answer is lost after the burn, the exchange can still be finished.
   convSave([...convLoad().filter((p) => p.hash !== hash), { hash, amount: String(amount), wallet: me, at: Date.now(), burned: false }]);
+  // A wallet may change the fee or the sequence number before signing; the burn is then a transaction with another
+  // hash, and the exchange must ask for that one (signAndSend reports the hash of what was really signed).
+  const follow = (signedHash) => {
+    if (!signedHash || signedHash === hash) return;
+    convSave(convLoad().map((p) => (p.hash === hash ? { ...p, hash: signedHash } : p)));
+    hash = signedHash;
+  };
   try {
     log("Return your old test USDC (Blend) to its issuer: waiting for wallet approval…", "wait");
-    await signAndSend(tx, "Return old test USDC");
+    const done = await signAndSend(tx, "Return old test USDC");
+    follow(done && done.hash);
   } catch (e) {
+    follow(e && e.hash);
     const msg = String((e && e.message) || e);
     if (/Status unknown/i.test(msg)) {
       log(`The return of your old test USDC is not confirmed yet (${safeErr(msg)}). When it is, finish the exchange from the Portfolio page.`, "err");
@@ -1783,7 +1801,7 @@ async function finishExchange(hash, amount) {
   }
   convDrop(hash);
   flushReads();
-  log(`Exchanged ${fmt(r.amount, 2)} old test USDC (Blend) for ${fmt(r.amount, 2)} USDC (Circle) · <a href="${EXPLORER}/tx/${r.hash}" target="_blank" rel="noopener">transaction</a>`, "ok");
+  log(`Exchanged ${fmt(r.amount, 2)} old test USDC (Blend) for ${fmt(r.amount, 2)} USDC (Circle) · ${txWord(r.hash)}`, "ok");
   return r.amount;
 }
 /** Portfolio: a burn that was not exchanged yet can be finished here. */
@@ -3436,7 +3454,7 @@ async function renderHistory() {
         if (name === "order_placed") orderTimes[oid] = { ...(orderTimes[oid] || {}), placed: ts };
         if (name === "order_filled" || name === "order_cancelled") orderTimes[oid] = { ...(orderTimes[oid] || {}), ended: ts };
       }
-      items.push(`<li><time>${when}</time> ${fn(data, topics[1])} · <a href="${EXPLORER}/tx/${ev.txHash}" target="_blank" rel="noopener">transaction</a></li>`);
+      items.push(`<li><time>${when}</time> ${fn(data, topics[1])} · ${txWord(ev.txHash)}</li>`);
     } catch {}
   }
   $("history").innerHTML = items.length
@@ -3652,7 +3670,7 @@ async function addTrustline() {
       .build();
     log("USDC trustline: waiting for wallet approval…", "wait");
     const r = await signAndSend(tx, "USDC trustline");
-    log(`USDC trustline added · <a href="${EXPLORER}/tx/${r.hash}" target="_blank" rel="noopener">transaction</a>`, "ok");
+    log(`USDC trustline added · ${txWord(r.hash)}`, "ok");
   } catch (e) {
     log(`Trustline: ${safeErr(e.message)}`, "err");
   } finally {
@@ -4571,7 +4589,7 @@ async function faucetUsdc() {
       j = await r.json();
     } catch {}
     if (j.ok && /^[0-9a-f]{64}$/.test(String(j.hash))) {
-      log(`${esc(String(j.amount || ""))} test USDC received · <a href="${EXPLORER}/tx/${j.hash}" target="_blank" rel="noopener">transaction</a>`, "ok");
+      log(`${esc(String(j.amount || ""))} test USDC received · ${txWord(j.hash)}`, "ok");
     } else {
       const base = FAUCET_ERRORS[j.error] || "The faucet could not send USDC right now. Try again later, or sell some XLM for USDC.";
       const wait = (j.error === "wallet_limit" || j.error === "ip_limit") && Number(j.retryAfter) > 0 ? ` Try again in ${waitText(Number(j.retryAfter))}.` : "";
@@ -5629,7 +5647,7 @@ async function checkOutTrust() {
       const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: PASS }).addOperation(Operation.changeTrust({ asset: new Asset(sym, issuer) })).setTimeout(180).build();
       log(`${esc(sym)} trustline: waiting for wallet approval…`, "wait");
       const r = await signAndSend(tx, `${sym} trustline`);
-      log(`${esc(sym)} trustline added · <a href="${EXPLORER}/tx/${r.hash}" target="_blank" rel="noopener">transaction</a>`, "ok");
+      log(`${esc(sym)} trustline added · ${txWord(r.hash)}`, "ok");
     } catch (e) {
       log(`Trustline: ${safeErr(e.message)}`, "err");
     } finally {

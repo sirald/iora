@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pendingAdd, pendingDrop, pendingParse, pendingTooOld, txVerdict } from "../src/tx-status.js";
+import { hashOk, pendingAdd, pendingDrop, pendingParse, pendingTooOld, txVerdict } from "../src/tx-status.js";
+
+test("only a real transaction hash may become an explorer link (hashes from an RPC server go into HTML)", () => {
+  const h = "ab".repeat(32);
+  assert.equal(hashOk(h), h);
+  assert.equal(hashOk(h.toUpperCase()), h);
+  for (const bad of [null, undefined, 42, "", h.slice(1), `${h}0`, `${h.slice(0, 60)}"><x`, '"><meta http-equiv="refresh" content="0;url=https://evil.example">']) assert.equal(hashOk(bad), null);
+});
 
 const tx = { at: 1000, maxTime: 1180 };
 const H = "a".repeat(64);

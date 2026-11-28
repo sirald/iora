@@ -5,6 +5,12 @@ const HASH = /^[0-9a-f]{64}$/;
 export const PENDING_MAX_AGE = 7 * 24 * 3600; // seconds; after that an entry is given up (with a link to check by hand)
 
 /**
+ * A transaction hash fit for an explorer link (64 hex digits, lower case), or null. Hashes come from RPC servers,
+ * our functions and the browser's store and are put into HTML, so anything else must not be used.
+ */
+export const hashOk = (h) => (typeof h === "string" && /^[0-9a-f]{64}$/i.test(h) ? h.toLowerCase() : null);
+
+/**
  * The verdict for one getTransaction answer `r` (null = the read failed) of a transaction submitted at `at` with
  * time bound `maxTime` (both unix seconds):
  *   "success" | "failed"  - final, as the network says;
