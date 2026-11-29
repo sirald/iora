@@ -1,0 +1,6 @@
+target/
+wasm/
+.stellar/
+.soroban/
+contracts/*/test_snapshots/
+test-result.txt
