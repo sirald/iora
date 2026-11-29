@@ -22,7 +22,7 @@ fi
 mkdir -p .github/workflows && { [ -f .github/workflows/keeper.yml ] || cp scripts/keeper-workflow.yml .github/workflows/keeper.yml; }
 bash scripts/github-backup.sh || exit 1
 LOGIN=$(gh api user --jq .login)
-REPO="$LOGIN/iora"
+REPO="$LOGIN/iora-code"
 
 # 3) Secrets
 SECRET=""

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Pushes the project to its GitHub repository ("iora"). THIS REPOSITORY IS PUBLIC: everything pushed here can be
-# read by anyone. Secrets never go in (.gitignore keeps the key and settings files out, and step 5 stops the push
+# Pushes the project to its PRIVATE GitHub repository ("iora-code"). Since 29 Nov 2026 only the contracts are
+# public, in a separate repository (sirald/iora, from the iora-contracts folder); the site is in "iora-web" (private).
+# Secrets never go in (.gitignore keeps the key and settings files out, and step 5 stops the push
 # if a file looks like it holds a key or token). The internal notes go to a separate private repository with
 # scripts/github-private.sh. Run again to push new changes.
 # (If the repository does not exist yet it is created private; making it public is a setting on GitHub.)
 cd "$(dirname "$0")/.." || exit 1
-REPO="iora"
+REPO="iora-code"
 # Line endings. Git for Windows checks text files out with CRLF (core.autocrlf=true in its own system config), and
 # WSL's git does not read that config: run from WSL it saw every such file as changed (118 on 28 Nov 2026), and
 # "git add -A" below would have pushed them all with CRLF. Every git call here uses core.autocrlf=true, as Git for
@@ -82,7 +83,7 @@ fi
 
 # 6) Push (if the repository still has an old name, rename it to "iora")
 if git remote get-url origin 2>/dev/null | grep -qE "/(moor|berthly)(\.git)?$"; then
-  gh repo rename "$REPO" --yes > /dev/null 2>&1 && echo "The GitHub repository was renamed to 'iora'."
+  gh repo rename "$REPO" --yes > /dev/null 2>&1 && echo "The GitHub repository was renamed to '$REPO'."
   git remote set-url origin "https://github.com/$LOGIN/$REPO.git"
 fi
 if git remote get-url origin > /dev/null 2>&1; then
@@ -95,5 +96,5 @@ else
 fi
 
 echo
-echo "Repository: https://github.com/$LOGIN/$REPO  (public: anyone can read what was pushed)"
+echo "Repository: https://github.com/$LOGIN/$REPO  (private)"
 echo "Run the same command again for later backups."

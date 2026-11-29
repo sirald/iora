@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+echo "Retired on 29 Nov 2026: this would publish the whole project. The public repository (sirald/iora) now holds only"
+echo "the contracts and is pushed from its own checkout. Nothing was done."; exit 1
 # Prepares the repository for going public: creates a clean repository WITHOUT history.
 #
 # Why: old commits contain internal notes (NOTES.md). If the repository were opened as it is, anyone could read them.
