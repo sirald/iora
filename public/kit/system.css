@@ -893,6 +893,7 @@ html:not([data-tone="dark"]) :is(.frame--cta, .frame--lit, .footer--statement) {
 .socials { display: flex; gap: var(--s-2); }
 .socials a { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink); }
 .socials a:hover { border-color: var(--line-strong); }
+.socials a.socials__text { width: auto; padding: 0 14px; font-size: var(--t-label); font-weight: 500; text-decoration: none; }
 .socials svg, .socials img, .socials .icon-mono { width: var(--icon); height: var(--icon); }
 /* a brand mark in the text colour (icons.mjs --mono prints these): the SVG is a mask, so it
    follows currentColor on every ground. The mask image is set in the tag's style attribute. */
