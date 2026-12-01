@@ -238,7 +238,7 @@ async function runPool(p, warnings, rec) {
     const [bc, bu] = [await backupPrice(symbolOf(p.name)), await backupPrice("USDC")];
     if (bc.price && bu.price) {
       [pc, pu, source] = [{ price: bc.price, ts: now }, { price: bu.price, ts: now }, "backup"];
-      warnings.add(`oracle price not fresh: backup prices used (${[...new Set([...bc.sources, ...bu.sources])].join(" + ")})`);
+      warnings.add(`oracle price not fresh: backup prices used (${[...new Set([...bc.sources, ...bu.sources])].sort().join(" + ")})`);
       log(`${p.name}: oracle price not fresh; backup ${bc.price.toPrecision(8)} USD (${bc.sources.join(", ")}), USDC ${bu.price.toPrecision(6)}`);
     } else {
       log(`${p.name}: oracle price not fresh and no backup price (${bc.why ?? bu.why})`);
