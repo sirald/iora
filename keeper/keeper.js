@@ -96,6 +96,7 @@ import {
   xlmSetting,
   authAsked,
   opsWithAuth,
+  refPoolSetting,
 } from "./lib.js";
 
 // ---------------------------------------------------------------------------
@@ -240,12 +241,11 @@ const STABLE_TOKENS = new Set(String(cfg.STABLE_TOKENS || "").split(",").map((s)
 // The reference pool's own price is used as the band's reference only while it is this fresh.
 const REF_RATE_MAX_SEC = 300;
 const BAND_ON = !!PRICE_ORACLE && VENUE_MAX_DEVIATION_BPS > 0;
-// The reference pool (testnet/ref-pool.env POOL=<pool address or Aquarius pool index>, VENUE=aquarius|soroswap|...;
-// only those two keys are taken): a pool kept at the oracle price. It is marked "ref" in the logs and preferred on
+// The reference pool (testnet/ref-pool.env POOL= or REF_POOL=<pool address or Aquarius pool index>,
+// VENUE=aquarius|aquarius-concentrated|soroswap|...; only those keys are taken; see refPoolSetting in lib.js): a pool kept at the oracle price. It is marked "ref" in the logs and preferred on
 // the price board and in single-leg routes while it pays at most REF_PREFER_BPS less than the best pool.
 const refEnv = readEnv(path.join(root, "testnet/ref-pool.env"));
-const REF_POOL = String(cfg.REF_POOL || refEnv.POOL || "").trim();
-const REF_VENUE = String(cfg.REF_VENUE || refEnv.VENUE || "").trim().toLowerCase();
+const { pool: REF_POOL, venue: REF_VENUE } = refPoolSetting(cfg, refEnv);
 const REF_PREFER_BPS = Math.max(0, Number(cfg.REF_PREFER_BPS ?? 25) || 0);
 let refSeen = false;
 const BOARD_MAX_QUOTES = Math.max(1, Number(cfg.BOARD_MAX_QUOTES || 10));

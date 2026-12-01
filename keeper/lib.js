@@ -1199,6 +1199,17 @@ export function ttlPageStarts(cached, last, len, page = 40) {
 // ---------------------------------------------------------------------------
 
 /** Blend v2 InvalidUtilRate: for a fill, the pool has no cash for the withdrawal it starts with. */
+/**
+ * The reference pool setting: { pool, venue }. The keeper's own settings (REF_POOL, REF_VENUE) win; else
+ * testnet/ref-pool.env, whose keys are POOL or REF_POOL (the file written by create-ref-pool.sh uses REF_POOL) and
+ * VENUE. A venue is compared by its base name: "aquarius-concentrated" is the Aquarius venue.
+ */
+export function refPoolSetting(cfg = {}, refEnv = {}) {
+  const pool = String(cfg.REF_POOL || refEnv.POOL || refEnv.REF_POOL || "").trim();
+  const venue = String(cfg.REF_VENUE || refEnv.VENUE || "").trim().toLowerCase().split("-")[0];
+  return { pool, venue };
+}
+
 export const BLEND_NO_CASH = 1207;
 
 /** A fill that failed with this code waits for cash: no route retry, no rest, no failure count, no per-order notice. */
