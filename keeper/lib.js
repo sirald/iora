@@ -1198,7 +1198,6 @@ export function ttlPageStarts(cached, last, len, page = 40) {
 // (supply - debt), less a small margin; the rest waits for cash.
 // ---------------------------------------------------------------------------
 
-/** Blend v2 InvalidUtilRate: for a fill, the pool has no cash for the withdrawal it starts with. */
 /**
  * The reference pool setting: { pool, venue }. The keeper's own settings (REF_POOL, REF_VENUE) win; else
  * testnet/ref-pool.env, whose keys are POOL or REF_POOL (the file written by create-ref-pool.sh uses REF_POOL) and
@@ -1210,6 +1209,14 @@ export function refPoolSetting(cfg = {}, refEnv = {}) {
   return { pool, venue };
 }
 
+/** The largest of the quotes given (bigint; null or undefined ones are left out), 0n when there is none. */
+export function bestSeen(...quotes) {
+  let best = 0n;
+  for (const q of quotes) if (typeof q === "bigint" && q > best) best = q;
+  return best;
+}
+
+/** Blend v2 InvalidUtilRate: for a fill, the pool has no cash for the withdrawal it starts with. */
 export const BLEND_NO_CASH = 1207;
 
 /** A fill that failed with this code waits for cash: no route retry, no rest, no failure count, no per-order notice. */

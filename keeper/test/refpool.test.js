@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { refPoolSetting } from "../lib.js";
+import { bestSeen, refPoolSetting } from "../lib.js";
 
 test("the file written by create-ref-pool.sh (REF_POOL, aquarius-concentrated) is understood", () => {
   const env = { REF_POOL: "CAQ2BULFOKLF6676LGFYRZ6RQK2QCCHZOW5K7UJEXZOJ5RGECDUAITGL", VENUE: "aquarius-concentrated", REF_POOL_INDEX: "ed45" };
@@ -14,4 +14,11 @@ test("POOL still works and the keeper's own settings win", () => {
 
 test("no setting: no reference pool", () => {
   assert.deepEqual(refPoolSetting(), { pool: "", venue: "" });
+});
+
+test("the waiting note shows the best price seen: the venues' in-band estimate when Soroswap has none", () => {
+  assert.equal(bestSeen(null, 785_000_000n, 0n), 785_000_000n); // only the reference pool quotes: its price is shown
+  assert.equal(bestSeen(800_000_000n, 785_000_000n, 10n), 800_000_000n);
+  assert.equal(bestSeen(null, null, 0n), 0n); // nothing in the band: the band note stays
+  assert.equal(bestSeen(), 0n);
 });

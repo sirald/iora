@@ -97,6 +97,7 @@ import {
   authAsked,
   opsWithAuth,
   refPoolSetting,
+  bestSeen,
 } from "./lib.js";
 
 // ---------------------------------------------------------------------------
@@ -3110,8 +3111,11 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
     // so that an order waiting far from its limit does not cost a full route search on every ledger.
     const top = useVenues ? await venueEst(smallest, tin, tout) : null;
     const alt = top !== null && (top * 1005n) / 1000n + 2n >= minOut(smallest, limit) ? await venueRoute(smallest, tin, tout, null, null, minOut(smallest, limit)) : null;
-    if (!alt || alt.q < minOut(smallest, limit)) noteDistance(key, alt && alt.q > qSmall ? alt.q : qSmall, minOut(smallest, limit));
-    if (!alt || alt.q < minOut(smallest, limit)) return waiting(vault, o, tag, remaining, tin, priceNoteFor(tin, tout, smallest, alt && alt.q > qSmall ? alt.q : qSmall, limit));
+    // The best price seen: the full route, else the venues' near-spot estimate (only pools within the band), else
+    // Soroswap. Without the estimate an order whose only in-band pool misses its limit read "no pool within the band".
+    const seen = bestSeen(alt ? alt.q : null, top, qSmall);
+    if (!alt || alt.q < minOut(smallest, limit)) noteDistance(key, seen, minOut(smallest, limit));
+    if (!alt || alt.q < minOut(smallest, limit)) return waiting(vault, o, tag, remaining, tin, priceNoteFor(tin, tout, smallest, seen, limit));
   }
 
   // The pool's cash: a fill of a token held on Blend withdraws it first. Only the sizes the cash covers are tried,
