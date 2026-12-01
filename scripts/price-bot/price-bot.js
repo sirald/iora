@@ -5,7 +5,9 @@
 // Each run checks every pool: it compares the pool price with the oracle adapter's (Reflector) price of the coin
 // and of USDC and, when the deviation is above THRESHOLD, swaps through the pool's router just enough to bring the
 // pool back to the reference (pool too expensive: sells the coin; too cheap: buys it with USDC), within
-// MAX_TRADE_USD and the bot's own inventory. No fresh price: that pool is left alone.
+// MAX_TRADE_USD and the bot's own inventory. No fresh oracle price: the backup prices of fallback.js (Coinbase and
+// CoinGecko, used only when both agree within FALLBACK_MAX_SPREAD; trades then capped at FALLBACK_MAX_TRADE_USD);
+// with no backup price either, that pool is left alone. FALLBACK_PRICES=off: no backup, as before.
 // One run per call: systemd runs it on a timer (iora-price-bot.timer).
 // At the end of every run, success or failure, it writes a status file for the bots check (status.js,
 // scripts/monitor): $STATE_DIRECTORY/status.json from the unit's StateDirectory=, or STATUS_FILE. Not in a dry run.
@@ -22,7 +24,8 @@ import {
   Address, Asset, BASE_FEE, Contract, Keypair, Networks, Operation, TransactionBuilder, nativeToScVal, rpc,
   scValToNative, xdr,
 } from "@stellar/stellar-sdk";
-import { decide, fairEnough, fromReserves, minOut, poolPrice } from "./logic.js";
+import { combine, fetchQuotes, symbolOf } from "./fallback.js";
+import { FUTURE_SKEW_SEC, decide, fairEnough, fromReserves, minOut, poolPrice } from "./logic.js";
 import { priceBotStatus, readStatus, statusPath, writeStatus } from "./status.js";
 
 const env = (k, d) => (process.env[k] !== undefined && process.env[k] !== "" ? process.env[k] : d);
@@ -48,6 +51,10 @@ const cfg = {
   slippage: num("SLIPPAGE", 0.005), // below the router's estimate
   fairTolerance: num("FAIR_TOLERANCE", 0.003),
   expectAddress: env("PRICE_BOT_ADDRESS"),
+  fallback: !/^(0|off|false|no)$/i.test(env("FALLBACK_PRICES", "on")), // backup API prices while the oracle is stale
+  fallbackMinSources: num("FALLBACK_MIN_SOURCES", 2),
+  fallbackMaxSpread: num("FALLBACK_MAX_SPREAD", 0.01), // the sources must agree within 1%
+  fallbackMaxTradeUsd: num("FALLBACK_MAX_TRADE_USD", 100), // smaller swaps while trading on backup prices
 };
 const DRY = process.argv.includes("--dry-run");
 const SETUP = process.argv.includes("--setup");
@@ -164,6 +171,29 @@ async function oraclePrice(token) {
   return v;
 }
 
+// Backup prices: asked once per run, only when some pool's oracle price is not fresh.
+let backupRun = null;
+function backupQuotes() {
+  if (!backupRun) {
+    const syms = [...new Set(["USDC", ...pools.map((p) => symbolOf(p.name)).filter(Boolean)])];
+    backupRun = fetchQuotes(syms).then((r) => {
+      for (const e of r.errors) log(`backup price: ${e}`);
+      return r.quotes;
+    });
+  }
+  return backupRun;
+}
+async function backupPrice(symbol) {
+  if (!symbol) return { price: null, why: "no symbol for this coin" };
+  const q = await backupQuotes();
+  return combine(q[symbol], { minSources: cfg.fallbackMinSources, maxSpread: cfg.fallbackMaxSpread });
+}
+const freshPair = (pc, pu, now) => {
+  if (!pc || !pu) return false;
+  const age = now - Math.min(pc.ts, pu.ts);
+  return age <= cfg.maxAge && age >= -FUTURE_SKEW_SEC;
+};
+
 /** Venue adapters: pool state as { sqrtPriceX96, liquidity, feeBps }, the router's estimate, and the swap call. */
 const venues = {
   aquarius: {
@@ -201,18 +231,32 @@ const balance = async (token) => Number(await read(token, "balance", addr(ME))) 
 // rec: this pool's line in the status file (filled in as the run goes; never read back here).
 async function runPool(p, warnings, rec) {
   const v = venues[p.venue];
-  const [pc, pu] = [await oraclePrice(p.token), await oraclePrice(USDC)];
+  let [pc, pu] = [await oraclePrice(p.token), await oraclePrice(USDC)];
+  const now = Math.floor(Date.now() / 1000);
+  let source = "oracle";
+  if (!freshPair(pc, pu, now) && cfg.fallback) {
+    const [bc, bu] = [await backupPrice(symbolOf(p.name)), await backupPrice("USDC")];
+    if (bc.price && bu.price) {
+      [pc, pu, source] = [{ price: bc.price, ts: now }, { price: bu.price, ts: now }, "backup"];
+      warnings.add(`oracle price not fresh: backup prices used (${[...new Set([...bc.sources, ...bu.sources])].join(" + ")})`);
+      log(`${p.name}: oracle price not fresh; backup ${bc.price.toPrecision(8)} USD (${bc.sources.join(", ")}), USDC ${bu.price.toPrecision(6)}`);
+    } else {
+      log(`${p.name}: oracle price not fresh and no backup price (${bc.why ?? bu.why})`);
+    }
+  }
+  rec.source = source;
   const ps = await v.state(p);
   const state = {
     coin: p.name,
     ...ps,
     coinUsd: pc?.price ?? null,
     usdcUsd: pu?.price ?? null,
-    priceAge: pc && pu ? Math.floor(Date.now() / 1000) - Math.min(pc.ts, pu.ts) : undefined,
+    priceAge: pc && pu ? now - Math.min(pc.ts, pu.ts) : undefined,
     walletUsdc: await balance(USDC),
     walletCoin: await balance(p.token),
   };
-  const d = decide(state, { ...cfg, coinReserve: p.native ? cfg.xlmReserve : 0 });
+  const maxTradeUsd = source === "backup" ? Math.min(cfg.maxTradeUsd, cfg.fallbackMaxTradeUsd) : cfg.maxTradeUsd;
+  const d = decide(state, { ...cfg, maxTradeUsd, coinReserve: p.native ? cfg.xlmReserve : 0 });
   const held = { amount: state.walletCoin, usd: state.coinUsd > 0 ? state.walletCoin * state.coinUsd : null };
   run.inventory[p.name] = held;
   Object.assign(rec, { dev: d.deviation, poolPrice: d.poolPrice, refPrice: d.refPrice, action: Number.isFinite(d.deviation) ? "none" : "skipped" });
@@ -270,7 +314,7 @@ async function main() {
   run.checked = true;
   for (const w of warnings) warn(w);
   const usdc = await balance(USDC);
-  const usdcUsd = priceCache.get(USDC)?.price;
+  const usdcUsd = priceCache.get(USDC)?.price ?? (backupRun ? (await backupPrice("USDC")).price : null);
   run.inventory.USDC = { amount: usdc, usd: usdcUsd > 0 ? usdc * usdcUsd : null };
   log(`wallet ${usdc.toFixed(4)} USDC`);
   saveStatus(failed === 0, failed ? `${failed} of ${pools.length} pools failed: ${errors.join("; ")}` : null);

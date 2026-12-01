@@ -51,6 +51,14 @@ The bot is separate from the keeper: its own directory, account, key and systemd
 - `price-bot.env.example`: the settings. The real file is `/etc/iora/price-bot.env`.
 - `status.js`: the status file (below). Tests: `npm test`.
 
+## Backup prices (Reflector down)
+
+When the oracle has no fresh price (Reflector testnet stopped updating, older than `MAX_PRICE_AGE`), the bot asks two
+public APIs without keys, Coinbase and CoinGecko (`fallback.js`). A coin gets a backup price only when both answer and agree
+within `FALLBACK_MAX_SPREAD` (1%); the price is their median, and USDC is priced the same way. While on backup prices a
+swap is at most `FALLBACK_MAX_TRADE_USD` (100) per pool per run, and the run logs a WARN line saying so. If the sources
+do not answer or do not agree, the pool is left alone as before. `FALLBACK_PRICES=off` turns the backup off.
+
 ## Status file and alarms
 
 At the end of every run, success or failure, the bot writes `/var/lib/iora/price-bot/status.json` (the unit's
