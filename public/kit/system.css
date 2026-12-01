@@ -1023,6 +1023,11 @@ footer.closing.g2 > .wrap { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
 .closing__links { display: grid; gap: var(--s-7); }
 /* the logo and the copyright on the left, the links (Docs, X, GitHub) on the far right */
 .footer__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-5); }
+/* the beta sign-up on a phone: as tall as its content, so the form card does not stretch to a second screen of white */
+@media (max-width: 639px) {
+  section.signup#beta { --hm: 1; }
+  section.signup#beta > .wrap { grid-template-rows: auto auto; row-gap: var(--s-7); }
+}
 .closing__links > .footer__legal { margin-top: 0; }
 .closing__links .footer__lede { font-size: var(--t-lead); max-width: 30ch; }
 /* a phone: a close with a photograph takes a screen of its own (the photograph fills what the words
