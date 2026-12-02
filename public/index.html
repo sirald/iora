@@ -491,7 +491,7 @@
           </div>
         </div>
         <div class="frame frame--fill span-6 start-7">
-          <form class="form" action="/api/beta" method="post" data-endpoint="/api/beta" data-sent="Your beta request is in. We will reach you on X." data-failed="Not sent. Your words are still here; try again in a minute." novalidate>
+          <form class="form" action="/api/beta" method="post" data-endpoint="/api/beta" data-sent="Your beta request is in. We will reach you on X." data-failed="Not sent. Your words are still here; try again in a minute." data-rejected="Not sent: that Stellar address is not a valid one. Copy it again from your wallet and send." novalidate>
             <div class="field field--full"><label for="f-x">X (Twitter) handle</label>
               <input id="f-x" name="x" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="16" required pattern="@?[A-Za-z0-9_]{1,15}" aria-describedby="f-x-err">
               <p class="field__error" id="f-x-err" hidden>Write your X handle, like @name: letters, numbers and _ only.</p></div>

@@ -277,15 +277,26 @@ function forms() {
       err.hidden = false;
       return false;
     };
-    fields.forEach(el => el.addEventListener(el.matches('select') ? 'change' : 'input', () => { if (el.getAttribute('aria-invalid') === 'true') check(el); }));
+    // a field fixed while the "n fields to fix" line shows: the line follows (fewer to fix, or gone when none is left)
+    let fixShown = false;
+    fields.forEach(el => el.addEventListener(el.matches('select') ? 'change' : 'input', () => {
+      if (el.getAttribute('aria-invalid') !== 'true') return;
+      check(el);
+      if (!fixShown) return;
+      const left = fields.filter(f => f.getAttribute('aria-invalid') === 'true').length;
+      if (!left) { fixShown = false; say(''); }
+      else say(form.dataset.fix ? form.dataset.fix.replace('{n}', left) : left === 1 ? '1 field to fix.' : `${left} fields to fix.`);
+    }));
     form.addEventListener('submit', async e => {
       const bad = fields.filter(el => !check(el));
       if (bad.length) {
         e.preventDefault();
         say(form.dataset.fix ? form.dataset.fix.replace('{n}', bad.length) : bad.length === 1 ? '1 field to fix.' : `${bad.length} fields to fix.`);
         bad[0].focus();
+        fixShown = true;
         return;
       }
+      fixShown = false;
       say('');
       const endpoint = (form.dataset.endpoint || '').trim();
       if (!/^https?:\/\//.test(endpoint) && !endpoint.startsWith('/')) return;
@@ -297,8 +308,11 @@ function forms() {
         const res = await fetch(endpoint, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } });
         if (!res.ok) throw new Error(String(res.status));
         clearTimeout(wait); form.reset(); say(form.dataset.sent || 'Sent.');
-      } catch {
-        clearTimeout(wait); say(form.dataset.failed || 'Not sent: the connection failed. Your words are still here; try again.');
+      } catch (err) {
+        // 400: the server turned the words down (trying again will not help), so the form says that instead of "try again"
+        clearTimeout(wait);
+        say(err && err.message === '400' && form.dataset.rejected ? form.dataset.rejected
+          : form.dataset.failed || 'Not sent: the connection failed. Your words are still here; try again.');
       } finally {
         if (button) { button.disabled = false; button.removeAttribute('aria-busy'); }
       }
