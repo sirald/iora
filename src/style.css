@@ -681,3 +681,14 @@ body:not(.has-svault) .sellview .side { position: static; }
 .netwarn-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; margin: 6px 0; }
 .netwarn-w { font-size: 12px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--text); }
 @media (max-width: 640px) { .netwarn-ways { grid-template-columns: 1fr; } }
+
+/* Trade, Portfolio and Lend need a wallet. Without one they show a short note with a connect button instead of an
+   empty page or a "Loading…" that never ends (an invite code opens the app with no wallet). */
+.guest-note { display: grid; gap: 10px; justify-items: start; max-width: 560px; margin: 8px 0 24px; padding: 28px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.guest-note h2 { margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
+.guest-note p { margin: 0; color: var(--muted); line-height: 1.55; }
+.guest-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 6px; }
+.guest-acts a { color: var(--accent); }
+.guest-acts .guest-connect { padding: 11px 20px; font-size: 14.5px; }
+.connected .guest-note { display: none !important; }
+.appbody:not(.connected) .pfpage > :not(.guest-note), .appbody:not(.connected) .lendpage > :not(.guest-note) { display: none !important; }

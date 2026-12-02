@@ -3858,6 +3858,11 @@ $("connect").onclick = (e) => {
     connect();
   }
 };
+// The note on Trade, Portfolio and Lend without a wallet: its button is the header's connect button, with the same name.
+document.querySelectorAll(".guest-connect").forEach((b) => {
+  b.textContent = CONNECT_IDLE;
+  b.onclick = () => $("connect").click();
+});
 $("trust").onclick = addTrustline;
 $("friendbot").onclick = fundFriendbot;
 $("faucet-usdc").onclick = faucetUsdc;
