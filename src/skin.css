@@ -569,10 +569,13 @@ body.xmarket .keeprow { display: none; }
 :root:root .appbody .appnav { gap: 28px; padding: 0; background: none; box-shadow: none; border-radius: 0; }
 :root:root .appbody .appnav a { padding: 8px 0; border-radius: 0; background: none; color: var(--muted); font: 500 15px/1.2 var(--sans); }
 :root:root .appbody .appnav a:hover { color: var(--text); }
-:root:root .appbody .appnav a[aria-current="page"] { background: none; color: var(--text); box-shadow: inset 0 -2px 0 var(--text); }
+:root:root .appbody .appnav a[aria-current="page"] { position: relative; background: none; color: var(--text); box-shadow: none; }
+/* the line under the current link is its own 2px bar: an inset shadow here left a stray thin vertical line next to
+   the link in some browsers (seen in the dark theme on a wide window) */
+:root:root .appbody .appnav a[aria-current="page"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--text); }
 @media (min-width: 1200px) {
   /* on a wide window the links sit in the bar itself, centred */
-  :root:root .appbody .appnav { position: fixed; z-index: 41; top: 0; left: 50%; transform: translateX(-50%); height: 72px; align-items: center; width: auto; max-width: none; }
+  :root:root .appbody .appnav { position: fixed; z-index: 41; top: 0; left: 0; right: 0; margin-inline: auto; width: fit-content; transform: none; height: 72px; align-items: center; max-width: none; }
   :root:root .appbody .appnav a { height: 72px; padding: 0; display: inline-flex; align-items: center; }
 }
 /* flat surfaces: no colour wash behind the summary card */
