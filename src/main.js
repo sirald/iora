@@ -30,6 +30,7 @@ import { coinBlurb, coinStyle, gapFrom, interestTag, MAX_GAP, markFar, pickPrice
 import { SUGGESTED, capabilityOf, createNetWait, mustCheck, networkName, networkState, noSwitchIds } from "./network.js";
 import { hashOk, pendingAdd, pendingDrop, pendingParse, pendingTooOld, txVerdict } from "./tx-status.js";
 import { hfClass, hfText, lpMax as lpMaxOf, lpSafeMax as lpSafeMaxOf, lpTotals as lpTotalsOf } from "./lend.js";
+import { dayFmt, earnedTotals, orderLives, waitFmt, waitInterest, waitSpan } from "./earned.js";
 import { StellarWalletsKit } from "swk-sdk";
 import { defaultModules } from "swk-modules";
 
@@ -1448,9 +1449,13 @@ let freeUnits = null; // USDC available in the vault (7 decimals)
 let reservedUnits = null;
 let balanceUnits = null;
 let openOrders = [];
-const orderTimes = {}; // order id -> { placed, ended } (seconds)
+let orderLife = new Map(); // order id -> { placed, ended, fills } (seconds), from the vault's events: see earned.js
+let orderLifeOf = null; // the vault (contract) those events came from
+/** What the events say about order `id` of vault `v`; nothing if they came from another vault (its ids are its own). */
+const lifeOf = (v, id) => (v && realId(v) === orderLifeOf ? orderLife.get(id) : undefined);
 let waitEarned = 0; // estimated interest the orders earned while waiting
 let supplyApr = null; // estimated yearly interest on USDC in the Blend pool (0.05 = 5%)
+let xlmApr = null; // the same for XLM: an order that sells XLM keeps it on Blend while it waits
 let walletUsdc = null; // USDC in the wallet
 let walletXlm = null; // the traded coin in the wallet (XLM for the XLM pair)
 let walletNative = null; // XLM in the wallet (network fees)
@@ -1614,31 +1619,42 @@ function renderLadder() {
     <p class="fine">The shaded part is how far the price still has to fall. Orders fill from the top down as the price drops.</p>`;
 }
 
+/**
+ * Blend's interest model for one reserve, the same for every coin: today's estimated yearly supply rate (`apr`, null
+ * if the result is not plausible), the utilisation and the size. null if the pool has no reserve for the coin.
+ */
+async function reserveRate(token) {
+  const [r, pc] = await Promise.all([read(C.pool, "get_reserve", [addr(token)]), read(C.pool, "get_config")]);
+  if (!r.ok) return null;
+  const cfg = r.value.config, d = r.value.data;
+  const n7 = (v) => Number(BigInt(v)) / 1e7;
+  const sup = (Number(BigInt(d.b_supply)) * Number(BigInt(d.b_rate))) / 1e12 / 1e7;
+  const bor = (Number(BigInt(d.d_supply)) * Number(BigInt(d.d_rate))) / 1e12 / 1e7;
+  const u = sup > 0 ? bor / sup : 0;
+  let rm = Number(BigInt(d.ir_mod)) / 1e7;
+  if (!(rm > 0.05 && rm < 20)) rm = Number(BigInt(d.ir_mod)) / 1e9;
+  if (!(rm > 0.05 && rm < 20)) rm = 1;
+  const ut = n7(cfg.util), rb = n7(cfg.r_base), r1 = n7(cfg.r_one), r2 = n7(cfg.r_two), r3 = n7(cfg.r_three);
+  let ir;
+  if (u <= ut) ir = rm * (rb + (u / ut) * r1);
+  else if (u <= 0.95) ir = rm * (rb + r1 + ((u - ut) / (0.95 - ut)) * r2);
+  else ir = rm * (rb + r1 + r2) + ((u - 0.95) / 0.05) * r3;
+  const take = pc.ok && pc.value && pc.value.bstop_rate !== undefined ? n7(pc.value.bstop_rate) : 0;
+  const apr = ir * u * (1 - take);
+  return { apr: apr >= 0 && apr < 3 ? apr : null, util: u, supplied: sup };
+}
+
 // Blend pool: utilisation and estimated interest (Blend's interest model)
 async function readPool() {
   try {
-    const [r, pc] = await Promise.all([read(C.pool, "get_reserve", [addr(C.usdc)]), read(C.pool, "get_config")]);
-    if (!r.ok) return;
-    const cfg = r.value.config, d = r.value.data;
-    const n7 = (v) => Number(BigInt(v)) / 1e7;
-    const supplied = (Number(BigInt(d.b_supply)) * Number(BigInt(d.b_rate))) / 1e12 / 1e7;
-    const borrowed = (Number(BigInt(d.d_supply)) * Number(BigInt(d.d_rate))) / 1e12 / 1e7;
-    const u = supplied > 0 ? borrowed / supplied : 0;
+    const pool = await reserveRate(C.usdc);
+    if (!pool) return;
+    const u = pool.util;
     $("m-util").textContent = `${(u * 100).toFixed(1)}%`;
     $("m-util-bar").style.width = `${Math.min(100, u * 100)}%`;
-    $("m-size").textContent = `of ${supplied.toLocaleString("en-US", { maximumFractionDigits: 0 })} USDC is borrowed`;
-    let rm = Number(BigInt(d.ir_mod)) / 1e7;
-    if (!(rm > 0.05 && rm < 20)) rm = Number(BigInt(d.ir_mod)) / 1e9;
-    if (!(rm > 0.05 && rm < 20)) rm = 1;
-    const ut = n7(cfg.util), rb = n7(cfg.r_base), r1 = n7(cfg.r_one), r2 = n7(cfg.r_two), r3 = n7(cfg.r_three);
-    let ir;
-    if (u <= ut) ir = rm * (rb + (u / ut) * r1);
-    else if (u <= 0.95) ir = rm * (rb + r1 + ((u - ut) / (0.95 - ut)) * r2);
-    else ir = rm * (rb + r1 + r2) + ((u - 0.95) / 0.05) * r3;
-    const take = pc.ok && pc.value && pc.value.bstop_rate !== undefined ? n7(pc.value.bstop_rate) : 0;
-    const apr = ir * u * (1 - take);
+    $("m-size").textContent = `of ${pool.supplied.toLocaleString("en-US", { maximumFractionDigits: 0 })} USDC is borrowed`;
     const hadApr = supplyApr !== null;
-    supplyApr = apr >= 0 && apr < 3 ? apr : null;
+    supplyApr = pool.apr;
     if (!hadApr && supplyApr !== null && vault) renderOrders();
     $("m-apr").textContent = supplyApr !== null ? `${(supplyApr * 100).toFixed(2)}%` : "—";
     updateTicket();
@@ -3334,13 +3350,16 @@ async function refreshBuy() {
     }
   };
   // Orders first; the transaction history (events) and the summary follow, the screen does not wait for them. When
-  // the history arrives the "earned while waiting" column is updated without reading the orders again.
+  // the history arrives the "earned while waiting" columns (buy and sell orders) are updated without reading the
+  // orders again, and the Summary's "Earned with Iora" block is worked out from it.
   await renderOrders();
   await pricing; // whoever called this reads the market price next
   const v0 = vault;
   renderHistory()
-    .then(() => vault === v0 && paintOrders())
-    .catch((e) => console.warn("history", e));
+    .then(() => vault === v0 && (paintOrders(), paintSellOrders()))
+    .catch((e) => console.warn("history", e))
+    .then(() => vault === v0 && renderEarned())
+    .catch((e) => console.warn("earned", e));
   renderSummary(st.ok ? st.value : null).catch((e) => console.warn("summary", e));
 }
 
@@ -3419,6 +3438,73 @@ async function renderSummary(st) {
     </dl>`;
 }
 
+/**
+ * Summary tab, "Earned with Iora": interest only. Over every order of the vault (all markets, buying and selling),
+ * what the coins waiting in them earned on Blend (estimates, the same as the order rows); beside it the interest the
+ * vault holds now, read from Blend.
+ */
+async function renderEarned() {
+  const box = $("sum-earned");
+  const v = vault;
+  if (!box || !v) return;
+  const side = sideOf(v);
+  const [rows, ps] = await Promise.all([
+    readOrders(v, true),
+    side ? rawRead(side.id, "positions").catch(() => ({ ok: false })) : { ok: false },
+    supplyApr === null ? readPool() : null,
+    readXlmApr(),
+  ]);
+  if (vault !== v) return;
+  if (!rows.length) {
+    box.innerHTML = `<section class="sum-earn"><h3>Earned with Iora</h3><p class="fine">No orders yet. While an order waits for its price, its USDC keeps earning on Blend; what it earned shows here.</p></section>`;
+    return;
+  }
+  const sellOf = (o) => (o.sell ? String(o.sell) : side ? side.s : C.usdc);
+  const t = earnedTotals(
+    rows.map((o) => ({ ...waitArgs(o), sell: sellOf(o), status: orderStatus(o), life: lifeOf(v, o.id) })),
+    waitApr,
+    Date.now() / 1000,
+  );
+  // Interest the vault holds now, per coin on Blend: its balance minus what was put in (read, not estimated)
+  const held = new Map();
+  if (ps.ok && Array.isArray(ps.value))
+    for (const p of ps.value) {
+      const i = BigInt(p.balance) - BigInt(p.deposited);
+      if (p.pooled && i > 0n) held.set(String(p.token), i);
+    }
+  // Values in USDC with the price used everywhere else (priceOf)
+  const others = [...new Set([...t.wait.keys(), ...held.keys()])].filter((c) => c !== C.usdc);
+  const px = new Map([[C.usdc, 1], ...(await Promise.all(others.map(async (c) => [c, (await priceOf(c, "buy").catch(() => null))?.price || null])))]);
+  if (vault !== v) return;
+  const u7 = (x) => Number(x) / 1e7;
+  const coinsOf = (m, f) => [...m].map(([c, x]) => `${f(x)} ${esc(coinSym(c))}`).join(" + ");
+  const inUsdc = (m, toCoins) => {
+    if (![...m.keys()].some((c) => c !== C.usdc)) return ""; // USDC only: the line is in USDC already
+    let s = 0;
+    for (const [c, x] of m) {
+      if (!px.get(c)) return "";
+      s += toCoins(x) * px.get(c);
+    }
+    return `<span class="muted">≈ ${waitFmt(s)} USDC in all</span>`;
+  };
+  const none = `<span class="muted">none yet</span>`;
+  const pctOf = (a) => `${(a * 100).toFixed(2)}%`;
+  const rates = [supplyApr !== null ? `USDC ${pctOf(supplyApr)}` : "", xlmApr !== null ? `XLM ${pctOf(xlmApr)}` : ""].filter(Boolean).join(", ");
+  const notes = [`≈ Estimated at today's Blend rate${rates ? ` (${rates} a year)` : ""}.`];
+  if (t.unknown) notes.push(`${t.unknown} older order${t.unknown === 1 ? " is" : "s are"} left out: the network no longer shows when ${t.unknown === 1 ? "it was" : "they were"} placed.`);
+  if (rows.some((o) => ![C.usdc, C.xlm].includes(sellOf(o)))) notes.push("The Iora test coins (iBTC and the others) are not on Blend, so they earn nothing while they wait.");
+  box.innerHTML = `
+    <section class="sum-earn" aria-label="Earned with Iora">
+      <h3>Earned with Iora${side ? ` <span class="muted">· all your markets</span>` : ""}</h3>
+      <dl>
+        <dt>While your orders waited ${tip("Interest the coins in your orders earned on Blend while each order waited for its price: from when you placed it until it filled or was cancelled (an open order: until now). Estimated at today's rate.")}</dt>
+        <dd>${t.wait.size ? `≈ ${coinsOf(t.wait, waitFmt)}${inUsdc(t.wait, (x) => x)}` : none}</dd>
+        ${held.size ? `<dt>Interest in your vault now ${tip("Read from Blend, not estimated: what your vault holds minus what you put in. It covers all your money on Blend, not only orders, and leaves out interest you already withdrew or spent.")}</dt><dd>${coinsOf(held, (x) => waitFmt(u7(x)))}${inUsdc(held, u7)}</dd>` : ""}
+      </dl>
+      <p class="fine">${notes.join(" ")}</p>
+    </section>`;
+}
+
 const EVENT_LABEL = {
   deposited: (d) => `Deposit <b>+${fmt(d.amount, 2)} USDC</b>`,
   withdrawn: (d) => `Withdrawal <b>−${fmt(d.amount, 4)} USDC</b>`,
@@ -3429,32 +3515,50 @@ const EVENT_LABEL = {
 };
 
 async function renderHistory() {
+  const v = vault;
   const events = await fetchVaultEvents();
-  const items = [];
   // Version 7: events of both sides arrive together in the same vault; this list shows only this side's.
-  const side = sideOf(vault);
-  const own = side ? new Set((await readOrders(vault)).map((o) => o.id)) : null;
+  const side = sideOf(v);
+  const mine = await readOrders(v);
+  const own = side ? new Set(mine.map((o) => o.id)) : null;
+  const byId = new Map(mine.map((o) => [o.id, o]));
+  // Every event is decoded once. The order lives (when each order was placed, filled or cancelled: for the interest
+  // it earned while waiting) cover every order of the vault, other markets and the sell side included.
+  const list = [];
   for (const ev of events) {
     try {
       const topics = (ev.topic || []).map((t) => scValToNative(t));
-      const name = String(topics[0]);
-      const fn = EVENT_LABEL[name];
+      const ts = ev.ledgerClosedAt ? Date.parse(ev.ledgerClosedAt) / 1000 : null;
+      list.push({ ev, topics, name: String(topics[0]), id: topics[1], ts, data: scValToNative(ev.value) });
+    } catch {}
+  }
+  if (list.length || orderLifeOf !== realId(v)) {
+    orderLife = orderLives(list); // a failed read keeps what was known about this vault
+    orderLifeOf = realId(v);
+  }
+  const lastFill = new Map(); // order id -> the event of its last fill
+  for (const e of list) if (e.name === "order_filled") lastFill.set(Number(e.id), e);
+  const token = side ? side.s : C.usdc; // the coin this side's orders sell, and keep waiting
+  const now = Date.now() / 1000;
+  const items = [];
+  for (const e of list) {
+    try {
+      const fn = EVENT_LABEL[e.name];
       if (!fn) continue;
       if (side) {
-        if (name === "deposited" || name === "withdrawn") {
-          if (String(topics[1]) !== side.s) continue;
-        } else if (!own.has(Number(topics[1]))) continue;
+        if (e.name === "deposited" || e.name === "withdrawn") {
+          if (String(e.topics[1]) !== side.s) continue;
+        } else if (!own.has(Number(e.topics[1]))) continue;
       }
-      const data = scValToNative(ev.value);
-      const when = ev.ledgerClosedAt ? new Date(ev.ledgerClosedAt).toLocaleString("en-US") : "";
-      // Order times: for estimating the interest earned while waiting
-      const ts = ev.ledgerClosedAt ? Date.parse(ev.ledgerClosedAt) / 1000 : null;
-      const oid = topics[1] !== undefined ? Number(topics[1]) : null;
-      if (ts && oid !== null) {
-        if (name === "order_placed") orderTimes[oid] = { ...(orderTimes[oid] || {}), placed: ts };
-        if (name === "order_filled" || name === "order_cancelled") orderTimes[oid] = { ...(orderTimes[oid] || {}), ended: ts };
+      const when = e.ev.ledgerClosedAt ? new Date(e.ev.ledgerClosedAt).toLocaleString("en-US") : "";
+      // The fill that completed an order also says what the order earned while it waited (the same estimate as its row)
+      let waited = "";
+      const o = e.name === "order_filled" ? byId.get(Number(e.topics[1])) : null;
+      if (o && orderStatus(o) === "Filled" && lastFill.get(o.id) === e) {
+        const w = waitInterest(waitArgs(o), lifeOf(v, o.id), waitApr(token), now);
+        if (w && w.est !== null) waited = ` <span class="earn-cell" title="Estimated at today's Blend rate">— earned ≈ ${waitFmt(w.est)} ${esc(coinSym(token))} while waiting (${waitSpan(w.secs)})</span>`;
       }
-      items.push(`<li><time>${when}</time> ${fn(data, topics[1])} · ${txWord(ev.txHash)}</li>`);
+      items.push(`<li><time>${when}</time> ${fn(e.data, e.topics[1])}${waited} · ${txWord(e.ev.txHash)}</li>`);
     } catch {}
   }
   $("history").innerHTML = items.length
@@ -3467,7 +3571,8 @@ async function renderHistory() {
 const doneOrders = new Map(); // "vault:id" -> order
 const doneFollowUps = new Map(); // "vault:id" -> automatic sell setting (or null)
 const orderStatus = (o) => (Array.isArray(o.status) ? o.status[0] : o.status?.tag || String(o.status));
-async function readOrders(v) {
+/** The orders of vault `v` (this side's; with `all`, the vault's other markets and directions too, marked `foreign`). */
+async function readOrders(v, all = false) {
   const cnt = await read(v, "order_count");
   const n = cnt.ok ? Number(cnt.value) : 0;
   const reads = await Promise.all(
@@ -3480,7 +3585,7 @@ async function readOrders(v) {
     }),
   );
   const rows = [];
-  reads.forEach((r, id) => r.ok && !r.value.foreign && rows.push({ id, ...r.value }));
+  reads.forEach((r, id) => r.ok && (all || !r.value.foreign) && rows.push({ id, ...r.value }));
   await attachSchedules(v, rows);
   return rows;
 }
@@ -3552,6 +3657,38 @@ function dcaCells(o, sym, sell, open) {
   };
 }
 
+// ---- What an order earned while it waited (estimates at today's rate; the maths is in earned.js) ----
+/**
+ * Today's yearly Blend rate of a coin an order keeps waiting, or null if it earns nothing there. USDC and XLM wait on
+ * Blend (reserves of the pool from the start); the Iora test coins (iBTC and the others) are not on Blend, so an
+ * order's iBTC waits in the vault as it is and earns nothing: no number is shown for it.
+ */
+function waitApr(token) {
+  if (token === C.usdc) return supplyApr;
+  if (token === C.xlm) return xlmApr !== null ? xlmApr : SV.apr;
+  return null;
+}
+/** An order as read from the vault, in waitInterest's terms (a DCA order keeps one part waiting). */
+const waitArgs = (o) => ({ amountIn: BigInt(o.amount_in), filledIn: BigInt(o.filled_in), open: orderStatus(o) === "Open", part: o.dca ? o.dca.part : 0n });
+/** The "Earned waiting" cell of an order row, and the estimate (0 if none) for the totals. */
+function waitCell(v, o, sym, apr, now) {
+  const w = waitInterest(waitArgs(o), lifeOf(v, o.id), apr, now);
+  if (!w || (w.est === null && !w.perDay)) return { html: `<span class="muted">—</span>`, est: 0 };
+  if (w.est === null) return { html: `<span class="earn-cell">+${dayFmt(w.perDay)} ${esc(sym)} / day</span><span class="muted">start time not found</span>`, est: 0 };
+  return { html: `<span class="earn-cell">≈ +${waitFmt(w.est)} ${esc(sym)}</span>${w.perDay ? `<span class="muted">+${dayFmt(w.perDay)} / day</span>` : ""}`, est: w.est };
+}
+/** Fill notice of a fully filled order of vault `v`: what it earned while it waited ("" if that is not known). */
+function waitNote(v, o, token) {
+  const now = Date.now() / 1000;
+  const life = lifeOf(v, o.id);
+  // The fill has just happened and the history may not show it yet: then the order waited until now.
+  const seen = life && life.fills.reduce((a, f) => a + f.amount, 0n) >= BigInt(o.amount_in);
+  // An order read on its own (the background fill check) has no DCA schedule attached: the last full read has it.
+  const dca = o.dca || (lastOrders && lastOrders.v === v ? lastOrders.rows.find((r) => r.id === o.id)?.dca : undefined);
+  const w = waitInterest({ ...waitArgs({ ...o, dca }), open: false }, life && (seen ? life : { ...life, ended: now }), waitApr(token), now);
+  return w && w.est !== null ? ` While it waited it earned ≈ ${waitFmt(w.est)} ${esc(coinSym(token))} (${waitSpan(w.secs)}, at today's rate).` : "";
+}
+
 let lastOrders = null; // { v, rows, fus }: the orders last read (to draw without reading again)
 async function renderOrders() {
   const rows = await readOrders(vault);
@@ -3614,30 +3751,17 @@ function paintOrders() {
         openCount++;
         if (BigInt(o.limit_price) < DCA_NO_LIMIT) openOrders.push({ id: o.id, left: Number(BigInt(o.amount_in) - filled) / 1e7, limit: Number(BigInt(o.limit_price)) / 1e7, expiry: Number(o.expiry) });
       }
-      // Waiting interest (estimate): at today's Blend rate, from when the order was placed until it filled or was cancelled
-      const times = orderTimes[o.id] || {};
-      let waitCell = `<span class="muted">—</span>`;
-      if (supplyApr !== null && !times.placed && status === "Open") {
-        const base0 = Number(BigInt(o.amount_in) - filled) / 1e7;
-        waitCell = `<span class="earn-cell">+${((base0 * supplyApr) / 365).toLocaleString("en-US", { maximumFractionDigits: 4 })} / day</span><span class="muted">start time not found</span>`;
-      }
-      if (supplyApr !== null && times.placed) {
-        const end = status === "Open" ? now : times.ended || now;
-        const yrs = Math.max(0, end - times.placed) / (365 * 86400);
-        const base = status === "Open" ? Number(BigInt(o.amount_in) - filled) / 1e7 : Number(BigInt(o.amount_in)) / 1e7;
-        const est = base * supplyApr * yrs;
-        totalWait += est;
-        const perDay = status === "Open" ? (base * supplyApr) / 365 : 0;
-        const estTxt = est > 0 && est < 0.000001 ? "< 0.000001" : est.toLocaleString("en-US", { minimumFractionDigits: 6, maximumFractionDigits: 6 });
-        waitCell = `<span class="earn-cell">+${estTxt} USDC</span>${perDay ? `<span class="muted">+${perDay.toLocaleString("en-US", { maximumFractionDigits: 4 })} / day</span>` : ""}`;
-      }
+      // Waiting interest (estimate): the order's USDC on Blend at today's rate, from when the order was placed until
+      // it filled or was cancelled (earned.js waitInterest; the History lines and the Summary use the same numbers)
+      const wc = waitCell(vault, o, "USDC", waitApr(C.usdc), now);
+      totalWait += wc.est;
       return `<tr class="${status === "Open" && !expired ? "is-open" : "is-done"}">
         <td>#${o.id}</td>
         <td>${d ? d.amt : `${fmt(o.amount_in, 2)} USDC`}</td>
         <td>${d ? d.lim : `≤ ${fmt(o.limit_price)}`}${fus.has(o.id) ? `<span class="then-note">take profit ≥ ${px4(sellPrice(BigInt(fus.get(o.id).limit_price)))}</span>` : ""}</td>
         <td><div class="bar"><span style="width:${pct}%"></span></div>${d ? d.prog : `${pct}%`}<span class="muted">${fmt(o.filled_out, 2)} ${BS}</span></td>
         <td>${avg}</td>
-        <td>${waitCell}</td>
+        <td>${wc.html}</td>
         <td></td>
         <td><span class="tag ${status.toLowerCase()}${expired ? " expired" : ""}">${label}</span></td>
         <td>${status === "Open" ? `<button class="small ghost" data-cancel="${o.id}">Cancel</button>` : ""}${fus.has(o.id) ? "" : flipButton(o)}</td>
@@ -3645,7 +3769,7 @@ function paintOrders() {
     })
     .join("");
   $("orders").innerHTML = `<table>
-    <thead><tr><th>#</th><th>Amount</th><th>Limit</th><th>Filled</th><th>Avg. price</th><th>Earned waiting ${tip("Estimated interest the order's USDC earned on Blend while it waited, from when you placed it until it filled or was cancelled. Uses today's rate, so it is approximate.")}</th><th></th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>#</th><th>Amount</th><th>Limit</th><th>Filled</th><th>Avg. price</th><th>Earned waiting ${tip("≈ Estimated interest the order's USDC earned on Blend while it waited, from when you placed it until it filled or was cancelled (a partial fill leaves less waiting). Uses today's rate, so it is approximate.")}</th><th></th><th>Status</th><th></th></tr></thead>
     <tbody>${html}</tbody></table>`;
   $("orders-count").textContent = `(${openCount})`;
   waitEarned = totalWait;
@@ -5274,7 +5398,7 @@ function checkFills(rows) {
       const dIn = inn - prev.inn;
       const dOut = out - prev.out;
       const full = inn === BigInt(o.amount_in);
-      notifyFill(o.id, dIn, dOut, full, o.keep);
+      notifyFill(o.id, dIn, dOut, full, o.keep, full ? waitNote(vault, o, C.usdc) : "");
     }
     seenFills.set(o.id, { inn, out });
   }
@@ -5282,7 +5406,7 @@ function checkFills(rows) {
 }
 
 let chainedOrders = new Map(); // order id -> automatic sell setting (version 3)
-function notifyFill(id, dIn, dOut, full, kept) {
+function notifyFill(id, dIn, dOut, full, kept, waited = "") {
   const price = Number(dIn) / Number(dOut);
   const title = full ? `Order #${id} filled` : `Order #${id} partly filled`;
   const chained = chainedOrders.get(id);
@@ -5294,7 +5418,8 @@ function notifyFill(id, dIn, dOut, full, kept) {
         : `The ${BS} went to your sell vault with a sell order at ${px4(sellPrice(BigInt(chained.limit_price)))} USDC or more (if that couldn't happen, it's in your wallet).`
       : kept
         ? `The ${BS} is in your vault${XB ? "" : ", earning on Blend"}.`
-        : `The ${BS} is in your wallet.`);
+        : `The ${BS} is in your wallet.`) +
+    waited;
   const offer = SV.factory && !chained ? ` <button type="button" class="small" data-flip="${dOut}" data-px="${price}">Sell it higher</button>` : "";
   log(`<b>${title}.</b> ${body}${offer}`, "ok");
   if (!document.hasFocus()) {
@@ -5691,27 +5816,16 @@ if (SV.factory) $("nav-sell").hidden = false;
 async function readXlmPool() {
   if (XB) return null; // this coin is not in the Blend pool
   try {
-    const [r, pc] = await Promise.all([read(C.pool, "get_reserve", [addr(C.xlm)]), read(C.pool, "get_config")]);
-    if (!r.ok) return null;
-    const cfg = r.value.config, d = r.value.data;
-    const n7 = (v) => Number(BigInt(v)) / 1e7;
-    const sup = (Number(BigInt(d.b_supply)) * Number(BigInt(d.b_rate))) / 1e12 / 1e7;
-    const bor = (Number(BigInt(d.d_supply)) * Number(BigInt(d.d_rate))) / 1e12 / 1e7;
-    const u = sup > 0 ? bor / sup : 0;
-    let rm = Number(BigInt(d.ir_mod)) / 1e7;
-    if (!(rm > 0.05 && rm < 20)) rm = Number(BigInt(d.ir_mod)) / 1e9;
-    if (!(rm > 0.05 && rm < 20)) rm = 1;
-    const ut = n7(cfg.util), rb = n7(cfg.r_base), r1 = n7(cfg.r_one), r2 = n7(cfg.r_two), r3 = n7(cfg.r_three);
-    let ir;
-    if (u <= ut) ir = rm * (rb + (u / ut) * r1);
-    else if (u <= 0.95) ir = rm * (rb + r1 + ((u - ut) / (0.95 - ut)) * r2);
-    else ir = rm * (rb + r1 + r2) + ((u - 0.95) / 0.05) * r3;
-    const take = pc.ok && pc.value && pc.value.bstop_rate !== undefined ? n7(pc.value.bstop_rate) : 0;
-    const apr = ir * u * (1 - take);
-    return { apr: apr >= 0 && apr < 3 ? apr : null, util: u, supplied: sup };
+    return await reserveRate(C.xlm);
   } catch {
     return null;
   }
+}
+/** XLM's yearly rate on Blend (xlmApr) whichever coin the page trades: the Summary counts every market. */
+async function readXlmApr() {
+  const r = await reserveRate(C.xlm).catch(() => null);
+  if (r && r.apr !== null) xlmApr = r.apr;
+  return xlmApr;
 }
 
 async function refreshSell() {
@@ -5743,6 +5857,7 @@ async function refreshSell() {
   $("sv-mkt").textContent = SV.mkt ? `Market ${px4(SV.mkt)}` : "";
   $("sv-m-price").textContent = SV.mkt ? px4(SV.mkt) : "—";
   SV.apr = pool ? pool.apr : null;
+  if (SV.apr !== null) xlmApr = SV.apr; // the pool read is XLM's (readXlmPool)
   $("sv-apr").textContent = SV.apr !== null ? `${(SV.apr * 100).toFixed(2)}%` : "—";
   if (pool) {
     $("sv-util").textContent = `${(pool.util * 100).toFixed(1)}%`;
@@ -5935,18 +6050,28 @@ function updateSellTicket() {
   $("sv-preview-list").innerHTML = items.map((t) => `<li>${t}</li>`).join("");
 }
 
+let lastSell = null; // { v, rows }: the sell orders last read (drawn again when the order history arrives)
 async function renderSellOrders() {
   const rows = await readOrders(SV.vault);
   if (!rows.length) {
+    lastSell = null;
     sellPrimed = true;
     $("sv-count").textContent = "";
     $("sv-orders").innerHTML = `<p class="empty">No sell orders yet. Set a price in the order form and your first sell order will show up here.</p>`;
     tradeLinesSoon();
     return;
   }
+  checkSellFills(rows);
+  lastSell = { v: SV.vault, rows };
+  paintSellOrders();
+  tradeLinesSoon();
+}
+function paintSellOrders() {
+  if (!lastSell || lastSell.v !== SV.vault) return;
   const now = Date.now() / 1000;
+  const apr = waitApr(BASE.addr); // null for a coin that is not on Blend: its orders earn nothing while they wait
   let openCount = 0;
-  const html = rows
+  const html = [...lastSell.rows]
     .reverse()
     .map((o) => {
       const status = Array.isArray(o.status) ? o.status[0] : o.status?.tag || String(o.status);
@@ -5961,11 +6086,7 @@ async function renderSellOrders() {
         const better = (got / sellPrice(BigInt(o.limit_price)) - 1) * 100;
         avg = `${px4(got)}${BigInt(o.limit_price) >= DCA_NO_LIMIT ? "" : ` <span class="muted">${better.toFixed(1)}% better</span>`}`;
       }
-      let waitCell = `<span class="muted">—</span>`;
-      if (SV.apr !== null && status === "Open" && !expired) {
-        const base = Number(BigInt(o.amount_in) - sold) / 1e7;
-        waitCell = `<span class="earn-cell">+${((base * SV.apr) / 365).toLocaleString("en-US", { maximumFractionDigits: 4 })} ${BS} / day</span>`;
-      }
+      const wc = waitCell(SV.vault, o, BS, apr, now);
       const d = dcaCells(o, BS, true, status === "Open" && !expired);
       return `<tr class="${status === "Open" && !expired ? "is-open" : "is-done"}">
         <td>#${o.id}</td>
@@ -5973,18 +6094,20 @@ async function renderSellOrders() {
         <td>${d ? d.lim : BigInt(o.trigger_price || 0) > 0n ? `<span class="tag stop">Stop</span> ≤ ${px4(sellPrice(BigInt(o.trigger_price)))}<span class="then-note">not below ${px4(sellPrice(BigInt(o.limit_price)))}</span>` : `≥ ${px4(sellPrice(BigInt(o.limit_price)))}`}</td>
         <td><div class="bar"><span style="width:${pct}%"></span></div>${d ? d.prog : `${pct}%`}<span class="muted">${fmt(o.filled_out, outDp(2))} ${SV.out.sym}</span></td>
         <td>${avg}</td>
-        <td>${waitCell}</td>
+        <td>${wc.html}</td>
         <td></td>
         <td><span class="tag ${status.toLowerCase()}${expired ? " expired" : ""}">${esc(label)}</span></td>
         <td>${status === "Open" ? `<button class="small ghost" data-sv-cancel="${o.id}">Cancel</button>` : ""}</td>
       </tr>`;
     })
     .join("");
-  checkSellFills(rows);
+  const waitTip =
+    apr === null && XB
+      ? `${BS} is not on Blend, so an order's ${BS} waits in your vault as it is and earns nothing.`
+      : `≈ Estimated ${BS} interest the order's ${BS} earned on Blend while it waited, from when you placed it until it sold or was cancelled (a partial fill leaves less waiting). Uses today's rate, so it is approximate.`;
   $("sv-count").textContent = `(${openCount})`;
-  $("sv-orders").innerHTML = `<table><thead><tr><th>#</th><th>Amount</th><th>Price</th><th>Sold</th><th>Avg. price</th><th>Earning ${tip(`Estimated ${BS} interest the unsold part earns on Blend per day, at today's rate.`)}</th><th></th><th>Status</th><th></th></tr></thead><tbody>${html}</tbody></table>`;
+  $("sv-orders").innerHTML = `<table><thead><tr><th>#</th><th>Amount</th><th>Price</th><th>Sold</th><th>Avg. price</th><th>Earned waiting ${tip(waitTip)}</th><th></th><th>Status</th><th></th></tr></thead><tbody>${html}</tbody></table>`;
   for (const b of document.querySelectorAll("[data-sv-cancel]")) b.onclick = () => cancelSell(Number(b.dataset.svCancel));
-  tradeLinesSoon();
 }
 
 async function svCall(method, args, label) {
@@ -6186,15 +6309,18 @@ function checkSellFills(rows) {
     const inn = BigInt(o.filled_in);
     const out = BigInt(o.filled_out);
     const prev = seenSell.get(o.id);
-    if (sellPrimed && prev && inn > prev.inn) notifySellFill(o.id, inn - prev.inn, out - prev.out, inn === BigInt(o.amount_in), o.keep);
+    if (sellPrimed && prev && inn > prev.inn) {
+      const full = inn === BigInt(o.amount_in);
+      notifySellFill(o.id, inn - prev.inn, out - prev.out, full, o.keep, full ? waitNote(SV.vault, o, BASE.addr) : "");
+    }
     seenSell.set(o.id, { inn, out });
   }
   sellPrimed = true;
 }
-function notifySellFill(id, dIn, dOut, full, kept) {
+function notifySellFill(id, dIn, dOut, full, kept, waited = "") {
   const price = Number(dOut) / Number(dIn);
   const title = full ? `Sell order #${id} filled` : `Sell order #${id} partly filled`;
-  const body = `${fmt(dIn, 2)} ${BS} → ${fmt(dOut, outDp(2))} ${SV.out.sym} at ${px4(price)}. The ${SV.out.sym} is ${kept ? "in your vault, earning on Blend" : "in your wallet"}.`;
+  const body = `${fmt(dIn, 2)} ${BS} → ${fmt(dOut, outDp(2))} ${SV.out.sym} at ${px4(price)}. The ${SV.out.sym} is ${kept ? "in your vault, earning on Blend" : "in your wallet"}.${waited}`;
   log(`<b>${title}.</b> ${body}`, "ok");
   if (!document.hasFocus()) {
     const base = document.title.replace(/^● /, "");
