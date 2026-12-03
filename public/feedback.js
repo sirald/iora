@@ -1,4 +1,4 @@
-// The "feedback" button in the bottom right corner of every page (landing, app, docs): it opens a small form (a star
+// The "feedback" button in the bottom left corner of every page (landing, app, docs): it opens a small form (a star
 // rating, a topic, the message, an optional wallet address and contact) whose message goes to the owner's Telegram
 // through /api/feedback. Kept in a file (not inline) for the site's CSP.
 (function () {
@@ -17,7 +17,7 @@
   ];
 
   var css =
-    ".fb-btn{position:fixed;right:16px;bottom:calc(16px + var(--bar, 0px));z-index:60;display:inline-flex;align-items:center;gap:8px;" +
+    ".fb-btn{position:fixed;left:16px;bottom:calc(16px + var(--bar, 0px));z-index:60;display:inline-flex;align-items:center;gap:8px;" +
     "height:40px;padding:0 16px 0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:#1b1b1b;color:#e8e8e8;" +
     "font:600 14px/1 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.01em;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.28);" +
     "transition:background .15s,transform .15s}" +
@@ -25,7 +25,7 @@
     ".fb-btn:focus-visible,.fb-panel :focus-visible{outline:2px solid #6f8cff;outline-offset:2px}" +
     ".fb-btn svg{width:16px;height:16px;flex:none}" +
     ".fb-btn[aria-expanded=true]{visibility:hidden}" +
-    ".fb-panel{position:fixed;right:16px;bottom:calc(16px + var(--bar, 0px));z-index:61;width:min(340px,calc(100vw - 32px));box-sizing:border-box;" +
+    ".fb-panel{position:fixed;left:16px;bottom:calc(16px + var(--bar, 0px));z-index:61;width:min(340px,calc(100vw - 32px));box-sizing:border-box;" +
     "max-height:calc(100vh - 32px - var(--bar, 0px));overflow-y:auto;" +
     "padding:16px;border-radius:14px;border:1px solid rgba(255,255,255,.08);background:#1b1b1b;color:#e8e8e8;" +
     "font:14px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.35)}" +

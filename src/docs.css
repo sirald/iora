@@ -10,7 +10,7 @@
 }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
-.toc { position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; font-size: 14px; padding-bottom: 20px; scrollbar-width: thin; }
+.toc { position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; font-size: 14px; padding-bottom: 80px; scrollbar-width: thin; } /* 80px: room under the last topic for the feedback button */
 .toc-search input {
   width: 100%;
   font: 14px var(--sans);
