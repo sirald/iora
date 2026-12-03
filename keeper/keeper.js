@@ -62,6 +62,11 @@ import {
   preferQuote,
   shownPrice,
   tokenReference,
+  CEX_SOURCES,
+  cexSymbol,
+  parseTicker,
+  cexPrice,
+  rateGapBps,
   ttlPageStarts,
   cometMaxPrice,
   crossPairs,
@@ -222,7 +227,7 @@ const LEDGER_POLL_MS = Math.max(100, Number(cfg.LEDGER_POLL_MS || 250));
 const LEDGER_POLL_EARLY_MS = Math.max(0, Number(cfg.LEDGER_POLL_EARLY_MS || 500));
 const LEDGER_POLL_MAX = Math.max(1, Number(cfg.LEDGER_POLL_MAX || 6));
 // ----- oracle price band -----
-// A pool whose price is more than VENUE_MAX_DEVIATION_BPS (500 = 5%) away from the oracle's rate
+// A pool whose price is more than VENUE_MAX_DEVIATION_BPS (300 = 3%; 5% until 3 Dec 2026) away from the oracle's rate
 // lastprice(tin) / lastprice(tout) is not used: not for fill_via routes, not for the vault's own route (execute),
 // not on the price board, and crosses stay inside the same band. 0 = off. The band never opens by itself: when the
 // oracle has no fresh price (none, or older than ORACLE_MAX_AGE_SEC) for a coin, the reference is, in this order, a
@@ -233,7 +238,7 @@ const LEDGER_POLL_MAX = Math.max(1, Number(cfg.LEDGER_POLL_MAX || 6));
 // Reflector-backed adapter the site uses.
 const TESTNET_ORACLE = "CCSZNMAXTNMIZNGDBLIZYKLOZG3LYKSIXCYC7GKWLOBLSMUPX7MKPHDF";
 const PRICE_ORACLE = String(cfg.PRICE_ORACLE || readEnv(path.join(root, "testnet/blend-pool.env")).ORACLE || (PASSPHRASE === Networks.TESTNET ? TESTNET_ORACLE : "")).trim();
-const VENUE_MAX_DEVIATION_BPS = Math.max(0, Number(cfg.VENUE_MAX_DEVIATION_BPS ?? 500) || 0);
+const VENUE_MAX_DEVIATION_BPS = Math.max(0, Number(cfg.VENUE_MAX_DEVIATION_BPS ?? 300) || 0);
 // The band is one-sided for fills: a pool that pays the order MORE than the oracle rate (the order's owner gets a
 // better price, the pool's mover loses) may be up to VENUE_FAVOR_MAX_BPS off (2000 = 20%); one that pays less, only
 // VENUE_MAX_DEVIATION_BPS. The cap still keeps out pools that are not a market at all (testnet's 0.60 USDC/XLM pools are
@@ -247,6 +252,19 @@ const STABLE_TOKENS = new Set(String(cfg.STABLE_TOKENS || "").split(",").map((s)
 // The reference pool's own price is used as the band's reference only while it is this fresh.
 const REF_RATE_MAX_SEC = 300;
 const BAND_ON = !!PRICE_ORACLE && VENUE_MAX_DEVIATION_BPS > 0;
+// Exchange prices (Coinbase, Kraken, Bitstamp, OKX, Binance; CEX_SOURCES to choose, CEX_PRICES=0 to turn off): when
+// at least CEX_MIN_SOURCES of them gave a coin's price in the last CEX_MAX_AGE_SEC and they agree within
+// CEX_MAX_SPREAD_BPS, their median is the band's reference, with VENUE_CEX_DEVIATION_BPS on the order's worse side
+// (and in crosses). The oracle is then the check: when exchanges and oracle are more than CEX_ORACLE_MAX_BPS apart
+// the pair is closed (no fill, no cross). Without exchange prices the band is as before (the oracle, its fallbacks).
+// A dumped pool can no longer become its own reference while the oracle is stale: the exchanges come first.
+const CEX_ON = BAND_ON && !/^(0|off|false|no)$/i.test(String(cfg.CEX_PRICES ?? "1").trim());
+const CEX_LIST = String(cfg.CEX_SOURCES || "coinbase,kraken,bitstamp,okx,binance").split(",").map((s) => s.trim().toLowerCase()).filter((s) => CEX_SOURCES[s]);
+const CEX_MIN_SOURCES = Math.max(1, Number(cfg.CEX_MIN_SOURCES || 2));
+const CEX_MAX_AGE_SEC = Math.max(20, Number(cfg.CEX_MAX_AGE_SEC || 90));
+const CEX_MAX_SPREAD_BPS = Math.max(10, Number(cfg.CEX_MAX_SPREAD_BPS || 200));
+const CEX_ORACLE_MAX_BPS = Math.max(50, Number(cfg.CEX_ORACLE_MAX_BPS || 1000));
+const VENUE_CEX_DEVIATION_BPS = Math.max(0, Number(cfg.VENUE_CEX_DEVIATION_BPS ?? 300) || 0) || VENUE_MAX_DEVIATION_BPS;
 // The reference pool (testnet/ref-pool.env POOL= or REF_POOL=<pool address or Aquarius pool index>,
 // VENUE=aquarius|aquarius-concentrated|soroswap|...; only those keys are taken; see refPoolSetting in lib.js): a pool kept at the oracle price. It is marked "ref" in the logs and preferred on
 // the price board and in single-leg routes while it pays at most REF_PREFER_BPS less than the best pool.
@@ -1684,7 +1702,9 @@ const oracleLastGood = new Map(); // token -> { price, ts, dec }: the newest pri
 const oracleInFlight = new Map();
 const refRates = new Map(); // "tin|tout" -> { rate, at, decIn, decOut }: the reference pool's own price (its best recent quote)
 const bandNotes = new Map(); // "tin|tout" -> { text, at }: the last reason a quote of this pair was dropped
-const bandStats = { skipped: 0, noOracle: 0, crossesKept: 0, closed: 0, fallbacks: 0 };
+const bandStats = { skipped: 0, noOracle: 0, crossesKept: 0, closed: 0, fallbacks: 0, splits: 0 };
+const cexQuotes = new Map(); // exchange symbol (XLM, BTC) -> { source: { price (USD), at (ms) } }
+const cexFails = new Map(); // source -> { at, why, until }: a source that failed rests a while
 const bandClosed = new Map(); // "tin|tout" -> { at, why }: pairs closed for want of any reference (status.json)
 const bandSrc = new Map(); // token -> what its last reference was ("oracle", "stablecoin 1.0", "oracle price 12 min old")
 const bandSaid = new Map();
@@ -1785,25 +1805,60 @@ function noteRefQuote(tin, tout, amountIn, amountOut) {
  */
 async function oracleRateFor(tin, tout) {
   const [a, b] = await Promise.all([referencePrice(tin), referencePrice(tout)]);
+  let o = null;
   if (a.price !== undefined && b.price !== undefined) {
     const src = a.src === "oracle" && b.src === "oracle" ? "oracle" : `${sym(tin)}: ${a.src}, ${sym(tout)}: ${b.src}`;
-    return { rate: oracleRate(a.price, b.price, a.dec, b.dec), decIn: a.dec, decOut: b.dec, src };
+    o = { rate: oracleRate(a.price, b.price, a.dec, b.dec), decIn: a.dec, decOut: b.dec, src, bps: VENUE_MAX_DEVIATION_BPS };
   }
+  // The exchanges first, checked against the oracle (its fresh price or its fallbacks, never the reference pool).
+  const decIn = a.dec ?? oracleCache.get(tin)?.dec ?? 7;
+  const decOut = b.dec ?? oracleCache.get(tout)?.dec ?? 7;
+  const cx = cexRateFor(tin, tout, decIn, decOut);
+  if (cx.rate) {
+    const gap = o ? rateGapBps(cx.rate, o.rate) : null;
+    if (gap !== null && gap > CEX_ORACLE_MAX_BPS) {
+      bandStats.splits++;
+      return { why: `the exchanges and the oracle are ${pct(gap)} apart (at most ${pct(CEX_ORACLE_MAX_BPS)})`, split: true };
+    }
+    return { rate: cx.rate, decIn, decOut, src: "exchanges", bps: VENUE_CEX_DEVIATION_BPS, oracleGapBps: gap };
+  }
+  if (o) return o;
   const why = a.price === undefined ? `${sym(tin)}: ${a.why}` : `${sym(tout)}: ${b.why}`;
   const ref = refRateFor(tin, tout);
-  if (ref) return { ...ref, src: `the reference pool's price (${why})` };
+  if (ref) return { ...ref, src: `the reference pool's price (${why})`, bps: VENUE_MAX_DEVIATION_BPS };
   return { why };
+}
+
+/** A coin's exchange price in USD ({ usd, n, spreadBps } or { why }); a USD stablecoin is 1.0. */
+function cexUsd(token) {
+  if (isStable(token)) return { usd: 1, n: 0, spreadBps: 0 };
+  const s = cexSymbol(sym(token));
+  if (!s) return { why: `${sym(token)} has no exchange market` };
+  return cexPrice(cexQuotes.get(s), { now: Date.now(), maxAgeSec: CEX_MAX_AGE_SEC, minSources: CEX_MIN_SOURCES, maxSpreadBps: CEX_MAX_SPREAD_BPS });
+}
+
+/** The exchanges' rate tin -> tout (raw units of tout per raw unit of tin), or { why }. */
+function cexRateFor(tin, tout, decIn, decOut) {
+  if (!CEX_ON) return { why: "exchange prices off" };
+  if (isStable(tin) && isStable(tout)) return { why: "two stablecoins" };
+  const a = cexUsd(tin);
+  if (!a.usd) return { why: `${sym(tin)}: ${a.why}` };
+  const b = cexUsd(tout);
+  if (!b.usd) return { why: `${sym(tout)}: ${b.why}` };
+  return { rate: (a.usd / b.usd) * 10 ** (decOut - decIn) };
 }
 
 const pct = (bps) => `${(bps / 100).toFixed(bps < 1000 ? 1 : 0)}%`;
 const shown = (v) => (v === null ? "?" : v >= 100 ? v.toFixed(2) : v >= 1 ? v.toFixed(4) : v.toPrecision(3));
 
 /** A pair has no reference at all: closed (no fill, no cross): noted for the order, the log and status.json. */
-function closePair(tin, tout, why) {
+function closePair(tin, tout, why, split = false) {
   const key = `${tin}|${tout}`;
   bandStats.closed++;
   bandClosed.set(key, { at: Date.now(), why });
-  const text = `no fill: no reference price for the oracle band (${why}; no fresh or recent oracle price, no reference pool price)`;
+  const text = split
+    ? `no fill: ${why}; the pair waits until they agree again`
+    : `no fill: no reference price for the oracle band (${why}; no fresh or recent oracle price, no reference pool price)`;
   bandNotes.set(key, { at: Date.now(), text });
   bandSay(`closed:${key}`, `${sym(tin)}->${sym(tout)} closed: ${text}`);
 }
@@ -1820,31 +1875,33 @@ async function inBand(label, tin, tout, amountIn, amountOut) {
   const o = await oracleRateFor(tin, tout);
   if (!o.rate) {
     bandStats.noOracle++;
-    if (VENUE_REQUIRE_ORACLE) {
-      closePair(tin, tout, o.why);
+    if (VENUE_REQUIRE_ORACLE || o.split) {
+      closePair(tin, tout, o.why, !!o.split);
       return false;
     }
     bandSay(`oracle:off:${key}`, `oracle price band off for ${sym(tin)}->${sym(tout)}: ${o.why}; pools are used as before (VENUE_REQUIRE_ORACLE=0)`);
     return true;
   }
   bandClosed.delete(key);
-  if (o.src !== "oracle") {
+  if (o.src !== "oracle" && o.src !== "exchanges") {
     bandStats.fallbacks++;
     bandSay(`fallback:${key}`, `${sym(tin)}->${sym(tout)}: no fresh oracle price for both coins; the band uses ${o.src}`);
   }
-  const c = bandCheck(amountIn, amountOut, o.rate, VENUE_MAX_DEVIATION_BPS, VENUE_FAVOR_MAX_BPS);
+  const worseBps = o.bps ?? VENUE_MAX_DEVIATION_BPS;
+  const refName = o.src === "exchanges" ? "the exchange price" : "the oracle";
+  const c = bandCheck(amountIn, amountOut, o.rate, worseBps, VENUE_FAVOR_MAX_BPS);
   if (c.ok) {
-    if (c.favorable && c.devBps > VENUE_MAX_DEVIATION_BPS)
-      bandSay(`favor:${label}:${key}`, `${sym(tin)}->${sym(tout)}: venue ${label} pays ${pct(c.devBps)} more than the oracle; used (better for the order, at most ${pct(VENUE_FAVOR_MAX_BPS)})`);
+    if (c.favorable && c.devBps > worseBps)
+      bandSay(`favor:${label}:${key}`, `${sym(tin)}->${sym(tout)}: venue ${label} pays ${pct(c.devBps)} more than ${refName}; used (better for the order, at most ${pct(VENUE_FAVOR_MAX_BPS)})`);
     return true;
   }
   bandStats.skipped++;
   const usd = tin === USDC || tout === USDC;
   const what = usd ? `${sym(tin === USDC ? tout : tin)} in USDC` : `${sym(tout)} per ${sym(tin)}`;
   const text =
-    `venue ${label} skipped: price ${shown(shownPrice(c.implied, tin === USDC, o.decIn, o.decOut))} is ${pct(c.devBps)} off the oracle ` +
-    `${shown(shownPrice(o.rate, tin === USDC, o.decIn, o.decOut))} (${what}; band ${pct(c.favorable ? VENUE_FAVOR_MAX_BPS : VENUE_MAX_DEVIATION_BPS)}` +
-    `${c.favorable ? " on the order's better side" : ""}${o.src === "oracle" ? "" : `; reference: ${o.src}`})`;
+    `venue ${label} skipped: price ${shown(shownPrice(c.implied, tin === USDC, o.decIn, o.decOut))} is ${pct(c.devBps)} off ${refName} ` +
+    `${shown(shownPrice(o.rate, tin === USDC, o.decIn, o.decOut))} (${what}; band ${pct(c.favorable ? VENUE_FAVOR_MAX_BPS : worseBps)}` +
+    `${c.favorable ? " on the order's better side" : ""}${o.src === "oracle" || o.src === "exchanges" ? "" : `; reference: ${o.src}`})`;
   bandNotes.set(key, { at: Date.now(), text });
   bandSay(`band:${label}:${key}`, `${sym(tin)}->${sym(tout)}: ${text}`);
   return false;
@@ -1873,6 +1930,51 @@ function oracleTick() {
     .catch(() => {})
     .finally(() => {
       oracleBusy = false;
+    });
+}
+
+/**
+ * Keeps the exchange prices of the board's coins fresh (background, every ~30 s). A source that fails rests 5 min
+ * (Binance, for one, refuses some regions), logged once per 10 min.
+ */
+let cexBusy = false;
+let cexAt = 0;
+function cexTick() {
+  if (!CEX_ON || cexBusy || Date.now() - cexAt < 30_000) return;
+  const syms = [...new Set(boardTokens().map((t) => cexSymbol(sym(t))).filter(Boolean))];
+  const live = CEX_LIST.filter((src) => !(cexFails.get(src)?.until > Date.now()));
+  if (!syms.length || !live.length) return;
+  cexBusy = true;
+  cexAt = Date.now();
+  background(async () => {
+    await Promise.all(
+      live.map(async (src) => {
+        let bad = 0;
+        let why = "";
+        for (const s of syms) {
+          try {
+            const res = await fetch(CEX_SOURCES[src](s), { signal: AbortSignal.timeout(5000), headers: { accept: "application/json" } });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const p = parseTicker(src, await res.json());
+            if (p === null) throw new Error("no price in the answer");
+            const q = cexQuotes.get(s) || {};
+            q[src] = { price: p, at: Date.now() };
+            cexQuotes.set(s, q);
+          } catch (e) {
+            bad++;
+            why = `${s}: ${String(e?.message || e).split(/\r?\n/)[0].slice(0, 60)}`;
+          }
+        }
+        if (bad === syms.length) {
+          cexFails.set(src, { at: Date.now(), why, until: Date.now() + 5 * 60_000 });
+          bandSay(`cex:${src}`, `exchange ${src} gave no price (${why}); it rests 5 min`);
+        } else cexFails.delete(src);
+      }),
+    );
+  })
+    .catch(() => {})
+    .finally(() => {
+      cexBusy = false;
     });
 }
 
@@ -1910,7 +2012,22 @@ function bandSummary() {
     quotes_without_oracle: bandStats.noOracle,
     quotes_on_fallback: bandStats.fallbacks,
     ref_pool: REF_POOL ? `${REF_VENUE || "?"} ${REF_POOL}${refSeen ? "" : " (not found yet)"}` : "none",
+    exchanges: CEX_ON ? cexSummary() : "off",
   };
+}
+
+/** For status.json: each coin's exchange price (or why there is none), the sources that gave it, and resting sources. */
+function cexSummary() {
+  const now = Date.now();
+  const coins = {};
+  for (const [s, q] of cexQuotes) {
+    const p = cexPrice(q, { now, maxAgeSec: CEX_MAX_AGE_SEC, minSources: CEX_MIN_SOURCES, maxSpreadBps: CEX_MAX_SPREAD_BPS });
+    const fresh = Object.entries(q).filter(([, v]) => now - v.at <= CEX_MAX_AGE_SEC * 1000).map(([k]) => k);
+    coins[s] = p.usd ? { usd: Number(shown(p.usd)), sources: fresh, spread_bps: p.spreadBps } : { none: p.why, sources: fresh };
+  }
+  const resting = {};
+  for (const [src, f] of cexFails) if (f.until > now) resting[src] = f.why;
+  return { worse_side_bps: VENUE_CEX_DEVIATION_BPS, max_oracle_gap_bps: CEX_ORACLE_MAX_BPS, min_sources: CEX_MIN_SOURCES, coins, resting, pairs_split: bandStats.splits };
 }
 
 async function quotePath(amount, path, label = "Soroswap") {
@@ -3444,14 +3561,15 @@ async function tryCross(a, b, budget = null) {
   if (BAND_ON) {
     const o = await oracleRateFor(a.tout, a.tin); // raw X per raw Y
     if (o.rate) {
-      const cb = crossBand(lo, hi, BigInt(Math.round(o.rate * Number(SCALE))), VENUE_MAX_DEVIATION_BPS);
+      const bps = o.bps ?? VENUE_MAX_DEVIATION_BPS;
+      const cb = crossBand(lo, hi, BigInt(Math.round(o.rate * Number(SCALE))), bps);
       if (!cb) {
-        bandSay(`cross:${a.key}|${b.key}`, `cross ${short(a.vault)} #${a.o.id} x ${short(b.vault)} #${b.o.id} skipped: the limits only meet outside the oracle band (${pct(VENUE_MAX_DEVIATION_BPS)})`);
+        bandSay(`cross:${a.key}|${b.key}`, `cross ${short(a.vault)} #${a.o.id} x ${short(b.vault)} #${b.o.id} skipped: the limits only meet outside the price band (${pct(bps)} around ${o.src === "exchanges" ? "the exchange price" : "the oracle"})`);
         return "no";
       }
       [rlo, rhi, start] = [cb.lo, cb.hi, cb.p];
       bandStats.crossesKept++;
-    } else if (VENUE_REQUIRE_ORACLE) {
+    } else if (VENUE_REQUIRE_ORACLE || o.split) {
       bandStats.closed++;
       bandClosed.set(`${a.tin}|${a.tout}`, { at: Date.now(), why: o.why });
       bandSay(`cross:noracle:${a.tin}|${a.tout}`, `crosses of ${sym(a.tin)}/${sym(a.tout)} wait: no reference price for the oracle band (${o.why})`);
@@ -4199,6 +4317,9 @@ async function main() {
   log(
     BAND_ON
       ? `price band: pools that pay an order more than ${pct(VENUE_MAX_DEVIATION_BPS)} less, or more than ${pct(VENUE_FAVOR_MAX_BPS)} more, than the oracle ${short(PRICE_ORACLE)} are not used (fill_via, execute, board); crosses stay within ${pct(VENUE_MAX_DEVIATION_BPS)} either way; ` +
+          (CEX_ON
+            ? `exchange prices (${CEX_LIST.join(", ")}) come first: the median of >= ${CEX_MIN_SOURCES} fresh ones is the reference, ${pct(VENUE_CEX_DEVIATION_BPS)} on the order's worse side and in crosses, the pair closed while it is more than ${pct(CEX_ORACLE_MAX_BPS)} off the oracle; `
+            : "exchange prices off (CEX_PRICES=0); ") +
           `without a fresh oracle price: USD stablecoins 1.0, else the last oracle price up to ${Math.round(ORACLE_FALLBACK_SEC / 60)} min old, else the reference pool's price, ` +
           `else ${VENUE_REQUIRE_ORACLE ? "no fill on that pair (fail-closed)" : "the band is off for that pair (VENUE_REQUIRE_ORACLE=0)"}; ` +
           `reference pool ${REF_POOL ? `${REF_VENUE || "any venue"} ${REF_POOL}` : "none (testnet/ref-pool.env)"}`
@@ -4315,6 +4436,7 @@ async function main() {
         }
       }
       oracleTick(); // the oracle prices for the price band, in the background
+      cexTick(); // the exchange prices for the price band, in the background
       boardTick(); // the price board, in the background
       // The inclusion fee is refreshed here, in the background, so a fill never waits for getFeeStats.
       if (Date.now() - feeStatsCache.at > 20_000 && !feeRefreshing) {

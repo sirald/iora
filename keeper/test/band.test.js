@@ -111,7 +111,7 @@ const E14 = 100_000_000_000_000;
  * pools: { soroswap: price of XLM in USDC | null, aquarius: [[id, address, price], ...] }; oracle: { token: $ price
  * | null }; the rates are applied both ways with no fee, so a quote's implied price is exactly the pool's price.
  */
-function sandbox({ soroswap = 0.6, aquarius = [["ab12", cid(), 0.37]], oracle = { [USDC]: 1, [XLM]: 0.127 }, oracleAgeSec = 30, ref = null, require = true, maxBps = 500, favorBps = 2000, oracleDown = false } = {}) {
+function sandbox({ soroswap = 0.6, aquarius = [["ab12", cid(), 0.37]], oracle = { [USDC]: 1, [XLM]: 0.127 }, oracleAgeSec = 30, ref = null, require = true, maxBps = 500, favorBps = 2000, oracleDown = false, cex = null, cexAgeSec = 10, cexBps = 300 } = {}) {
   const logs = [];
   const writes = [];
   const reads = [];
@@ -162,6 +162,12 @@ function sandbox({ soroswap = 0.6, aquarius = [["ab12", cid(), 0.37]], oracle = 
     BAND_ON: maxBps > 0,
     VENUE_MAX_DEVIATION_BPS: maxBps,
     VENUE_FAVOR_MAX_BPS: Math.max(maxBps, favorBps),
+    CEX_ON: !!cex,
+    CEX_MIN_SOURCES: 2,
+    CEX_MAX_AGE_SEC: 90,
+    CEX_MAX_SPREAD_BPS: 200,
+    CEX_ORACLE_MAX_BPS: 1000,
+    VENUE_CEX_DEVIATION_BPS: cexBps,
     VENUE_REQUIRE_ORACLE: require,
     ORACLE_MAX_AGE_SEC: 600,
     ORACLE_FALLBACK_SEC: 1800,
@@ -232,6 +238,11 @@ function sandbox({ soroswap = 0.6, aquarius = [["ab12", cid(), 0.37]], oracle = 
     crossKey: (a, b) => `${a.key}|${b.key}`,
   });
   vm.runInContext(code, ctx);
+  // exchange prices: two sources per coin, cexAgeSec old
+  for (const [s, p] of Object.entries(cex || {})) {
+    const at = Date.now() - cexAgeSec * 1000;
+    ctx.cexQuotes.set(s, { coinbase: { price: p, at }, kraken: { price: p * 1.001, at } });
+  }
   return { ctx, logs, writes, reads, net, oracle };
 }
 
@@ -363,5 +374,59 @@ describe("price band in keeper.js (sandbox)", () => {
     const req = sandbox({ oracle: { [USDC]: 1, [XLM]: null } });
     assert.equal(await req.ctx.tryCross(a, b), "no");
     assert.deepEqual(Object.keys(req.ctx.bandSummary().closed_pairs), ["XLM->USDC"]);
+  });
+
+  test("the 3 Dec dump while the oracle has no price: the exchanges are the reference, so the dumped reference pool is not its own reference", async () => {
+    // without exchange prices the reference pool's own (dumped) price would be the reference (test above)
+    const { ctx, logs } = sandbox({ soroswap: 0.6, aquarius: [["ef56", REF_ADDR, 0.1072]], ref: REF_ADDR, oracle: { [USDC]: 1, [XLM]: null }, cex: { XLM: 0.1209 } });
+    const sell = await ctx.sourcesFor(XLM, USDC);
+    assert.equal(await sell[0].quote(100_000_000n), null, "selling XLM at the dumped 0.107: worse for the seller, not used");
+    assert.ok(logs.some((l) => /Aquarius ref skipped: price 0\.107 is 13% off the exchange price 0\.121 \(XLM in USDC; band 3\.0%\)/.test(l)), logs.join("\n"));
+    assert.ok(!logs.some((l) => /the band uses the reference pool/.test(l)), logs.join("\n"));
+    // the other way the dump pays the buyer more: still used (the one-sided band)
+    const buy = await ctx.sourcesFor(USDC, XLM);
+    assert.ok((await buy[0].quote(10_000_000n)) > 0n);
+  });
+
+  test("with exchange prices the worse side is 3%: a pool 2.8% under is used, 4.2% under is not (the oracle alone: VENUE_MAX_DEVIATION_BPS, 5% in this sandbox)", async () => {
+    const near = sandbox({ soroswap: 0.1235, aquarius: [], cex: { XLM: 0.127 } });
+    assert.equal(await near.ctx.quotePath(100_000_000n, [XLM, USDC]), 12_350_000n);
+    const far = sandbox({ soroswap: 0.122, aquarius: [], cex: { XLM: 0.127 } });
+    assert.equal(await far.ctx.quotePath(100_000_000n, [XLM, USDC]), null);
+    assert.ok(far.logs.some((l) => /Soroswap skipped: price 0\.122 is 4.2% off the exchange price 0\.127 \(XLM in USDC; band 3\.0%\)/.test(l)), far.logs.join("\n"));
+    const oracleOnly = sandbox({ soroswap: 0.122, aquarius: [] });
+    assert.equal(await oracleOnly.ctx.quotePath(100_000_000n, [XLM, USDC]), 12_200_000n);
+  });
+
+  test("exchanges and oracle more than 10% apart: the pair is closed, no fill and no cross", async () => {
+    const { ctx, logs } = sandbox({ soroswap: 0.128, aquarius: [], cex: { XLM: 0.1 } });
+    assert.equal(await ctx.quotePath(100_000_000n, [XLM, USDC]), null);
+    assert.match(ctx.priceNoteFor(XLM, USDC, 1n, null, 1n), /no fill: the exchanges and the oracle are 27% apart \(at most 10%\); the pair waits/);
+    assert.ok(logs.some((l) => /XLM->USDC closed: no fill: the exchanges and the oracle/.test(l)), logs.join("\n"));
+    assert.ok(ctx.bandSummary().exchanges.pairs_split >= 1);
+    const order = (vault, id, tin, tout, remaining, limit) => ({ vault, o: { id }, key: `${vault}:${id}`, tin, tout, remaining, limit, minFill: 1n, fees: {} });
+    const a = order(cid(), 1, XLM, USDC, 1_000_000_000n, 100_000_000n);
+    const b = order(cid(), 2, USDC, XLM, 200_000_000n, 2_000_000n);
+    assert.equal(await ctx.tryCross(a, b), "no");
+    // even with VENUE_REQUIRE_ORACLE=0: a disagreement is not "no reference"
+    const old = sandbox({ soroswap: 0.128, aquarius: [], cex: { XLM: 0.1 }, require: false });
+    assert.equal(await old.ctx.quotePath(100_000_000n, [XLM, USDC]), null);
+  });
+
+  test("exchange prices older than 90 s are not used: the oracle is the reference again", async () => {
+    const { ctx, logs } = sandbox({ soroswap: 0.122, aquarius: [], cex: { XLM: 0.127 }, cexAgeSec: 120 });
+    assert.equal(await ctx.quotePath(100_000_000n, [XLM, USDC]), 12_200_000n); // 4.2% under: inside the oracle's 5%
+    assert.ok(!logs.some((l) => /exchange price/.test(l)), logs.join("\n"));
+    assert.match(String(ctx.bandSummary().exchanges.coins.XLM.none), /0 of 2 exchanges answered/);
+  });
+
+  test("a cross with exchange prices stays within 3% of them", async () => {
+    const { ctx, writes } = sandbox({ cex: { XLM: 0.127 } });
+    const order = (vault, id, tin, tout, remaining, limit) => ({ vault, o: { id }, key: `${vault}:${id}`, tin, tout, remaining, limit, minFill: 1n, fees: {} });
+    const b = order(cid(), 2, USDC, XLM, 200_000_000n, 2_000_000n);
+    // limits up to 7.5 XLM per USDC: 4.8% from the exchanges' 7.87, inside 5% but not 3%
+    assert.equal(await ctx.tryCross(order(cid(), 3, XLM, USDC, 1_000_000_000n, 75_000_000n), b), "no");
+    assert.equal(await ctx.tryCross(order(cid(), 1, XLM, USDC, 1_000_000_000n, 100_000_000n), b), "crossed");
+    assert.equal(writes.length, 1);
   });
 });

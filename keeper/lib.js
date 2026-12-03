@@ -1181,6 +1181,62 @@ export function tokenReference(e, last, { now, maxAgeSec = 600, fallbackSec = 18
   return {};
 }
 
+// ---------------------------------------------------------------------------
+// Exchange prices: a second reference for the band, next to the oracle. Public tickers, no keys. A coin's exchange
+// price is the median of the sources that answered recently, and only when at least minSources did and they agree.
+
+/** The real-world symbol of a coin for the exchanges: XLM as is, Iora's testnet coins "i" + symbol (iBTC -> BTC). */
+export function cexSymbol(name) {
+  if (name === "XLM") return "XLM";
+  const m = /^i([A-Z0-9]{2,10})$/.exec(name ?? "");
+  return m ? m[1] : null;
+}
+
+/** Kraken names Bitcoin XBT. */
+const krakenBase = (s) => (s === "BTC" ? "XBT" : s);
+
+/** The ticker URL of one source for one symbol (USD, or USDT where the exchange has no USD market). */
+export const CEX_SOURCES = {
+  coinbase: (s) => `https://api.exchange.coinbase.com/products/${s}-USD/ticker`,
+  kraken: (s) => `https://api.kraken.com/0/public/Ticker?pair=${krakenBase(s)}USD`,
+  bitstamp: (s) => `https://www.bitstamp.net/api/v2/ticker/${s.toLowerCase()}usd/`,
+  okx: (s) => `https://www.okx.com/api/v5/market/ticker?instId=${s}-USDT`,
+  binance: (s) => `https://api.binance.com/api/v3/ticker/price?symbol=${s}USDT`,
+};
+
+/** The last price in one source's ticker answer, or null. */
+export function parseTicker(source, j) {
+  let v;
+  if (source === "coinbase" || source === "binance") v = j?.price;
+  else if (source === "kraken") v = j && !(j.error && j.error.length) && j.result ? Object.values(j.result)[0]?.c?.[0] : undefined;
+  else if (source === "bitstamp") v = j?.last;
+  else if (source === "okx") v = j?.data?.[0]?.last;
+  const p = Number(v);
+  return Number.isFinite(p) && p > 0 ? p : null;
+}
+
+/**
+ * One coin's exchange price from its quotes { source: { price, at (ms) } }: the median of those at most maxAgeSec
+ * old, when at least minSources are and they are at most maxSpreadBps apart. -> { usd, n, spreadBps } or { why }.
+ */
+export function cexPrice(quotes, { now, maxAgeSec = 90, minSources = 2, maxSpreadBps = 200 } = {}) {
+  const v = Object.values(quotes ?? {})
+    .filter((q) => q && q.price > 0 && now - q.at <= maxAgeSec * 1000)
+    .map((q) => q.price)
+    .sort((a, b) => a - b);
+  if (v.length < minSources) return { why: `${v.length} of ${minSources} exchanges answered` };
+  const mid = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+  const spreadBps = Math.round(((v[v.length - 1] - v[0]) / mid) * 10_000);
+  if (spreadBps > maxSpreadBps) return { why: `the exchanges disagree by ${(spreadBps / 100).toFixed(1)}%` };
+  return { usd: mid, n: v.length, spreadBps };
+}
+
+/** How far apart two rates are, in bps of the smaller one (both > 0), else null. */
+export function rateGapBps(a, b) {
+  if (!(a > 0) || !(b > 0)) return null;
+  return Math.round((Math.max(a / b, b / a) - 1) * 10_000);
+}
+
 /**
  * TTL upkeep of a chained factory bucket: where each page of `page` entries starts (null = the head), without a read
  * when it can be known: a bucket of at most one page starts at its head; a longer one reuses the last round's list
