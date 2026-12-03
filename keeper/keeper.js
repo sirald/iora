@@ -234,6 +234,11 @@ const LEDGER_POLL_MAX = Math.max(1, Number(cfg.LEDGER_POLL_MAX || 6));
 const TESTNET_ORACLE = "CCSZNMAXTNMIZNGDBLIZYKLOZG3LYKSIXCYC7GKWLOBLSMUPX7MKPHDF";
 const PRICE_ORACLE = String(cfg.PRICE_ORACLE || readEnv(path.join(root, "testnet/blend-pool.env")).ORACLE || (PASSPHRASE === Networks.TESTNET ? TESTNET_ORACLE : "")).trim();
 const VENUE_MAX_DEVIATION_BPS = Math.max(0, Number(cfg.VENUE_MAX_DEVIATION_BPS ?? 500) || 0);
+// The band is one-sided for fills: a pool that pays the order MORE than the oracle rate (the order's owner gets a
+// better price, the pool's mover loses) may be up to VENUE_FAVOR_MAX_BPS off (2000 = 20%); one that pays less, only
+// VENUE_MAX_DEVIATION_BPS. The cap still keeps out pools that are not a market at all (testnet's 0.60 USDC/XLM pools are
+// 372% off). Crosses keep the two-sided band: what is better for one order is worse for the other.
+const VENUE_FAVOR_MAX_BPS = Math.max(VENUE_MAX_DEVIATION_BPS, Number(cfg.VENUE_FAVOR_MAX_BPS ?? 2000) || 0);
 const VENUE_REQUIRE_ORACLE = !/^(0|off|false|no)$/i.test(String(cfg.VENUE_REQUIRE_ORACLE ?? "1").trim());
 const ORACLE_MAX_AGE_SEC = Math.max(60, Number(cfg.ORACLE_MAX_AGE_SEC || 600));
 const ORACLE_FALLBACK_SEC = Math.max(ORACLE_MAX_AGE_SEC, Number(cfg.ORACLE_FALLBACK_SEC || 1800));
@@ -1827,14 +1832,19 @@ async function inBand(label, tin, tout, amountIn, amountOut) {
     bandStats.fallbacks++;
     bandSay(`fallback:${key}`, `${sym(tin)}->${sym(tout)}: no fresh oracle price for both coins; the band uses ${o.src}`);
   }
-  const c = bandCheck(amountIn, amountOut, o.rate, VENUE_MAX_DEVIATION_BPS);
-  if (c.ok) return true;
+  const c = bandCheck(amountIn, amountOut, o.rate, VENUE_MAX_DEVIATION_BPS, VENUE_FAVOR_MAX_BPS);
+  if (c.ok) {
+    if (c.favorable && c.devBps > VENUE_MAX_DEVIATION_BPS)
+      bandSay(`favor:${label}:${key}`, `${sym(tin)}->${sym(tout)}: venue ${label} pays ${pct(c.devBps)} more than the oracle; used (better for the order, at most ${pct(VENUE_FAVOR_MAX_BPS)})`);
+    return true;
+  }
   bandStats.skipped++;
   const usd = tin === USDC || tout === USDC;
   const what = usd ? `${sym(tin === USDC ? tout : tin)} in USDC` : `${sym(tout)} per ${sym(tin)}`;
   const text =
     `venue ${label} skipped: price ${shown(shownPrice(c.implied, tin === USDC, o.decIn, o.decOut))} is ${pct(c.devBps)} off the oracle ` +
-    `${shown(shownPrice(o.rate, tin === USDC, o.decIn, o.decOut))} (${what}; band ${pct(VENUE_MAX_DEVIATION_BPS)}${o.src === "oracle" ? "" : `; reference: ${o.src}`})`;
+    `${shown(shownPrice(o.rate, tin === USDC, o.decIn, o.decOut))} (${what}; band ${pct(c.favorable ? VENUE_FAVOR_MAX_BPS : VENUE_MAX_DEVIATION_BPS)}` +
+    `${c.favorable ? " on the order's better side" : ""}${o.src === "oracle" ? "" : `; reference: ${o.src}`})`;
   bandNotes.set(key, { at: Date.now(), text });
   bandSay(`band:${label}:${key}`, `${sym(tin)}->${sym(tout)}: ${text}`);
   return false;
@@ -1887,6 +1897,7 @@ function bandSummary() {
   }
   return {
     max_deviation_bps: VENUE_MAX_DEVIATION_BPS,
+    max_favorable_bps: VENUE_FAVOR_MAX_BPS,
     oracle: PRICE_ORACLE,
     require_oracle: VENUE_REQUIRE_ORACLE,
     prices_usdc: prices,
@@ -4187,7 +4198,7 @@ async function main() {
   log(`keeper started: ${kp.publicKey()} factories=${FACTORIES.map(short).join(",")} rpc=${RPC_URLS.join(" | ")}`);
   log(
     BAND_ON
-      ? `price band: pools more than ${pct(VENUE_MAX_DEVIATION_BPS)} away from the oracle ${short(PRICE_ORACLE)} are not used (fill_via, execute, board, crosses); ` +
+      ? `price band: pools that pay an order more than ${pct(VENUE_MAX_DEVIATION_BPS)} less, or more than ${pct(VENUE_FAVOR_MAX_BPS)} more, than the oracle ${short(PRICE_ORACLE)} are not used (fill_via, execute, board); crosses stay within ${pct(VENUE_MAX_DEVIATION_BPS)} either way; ` +
           `without a fresh oracle price: USD stablecoins 1.0, else the last oracle price up to ${Math.round(ORACLE_FALLBACK_SEC / 60)} min old, else the reference pool's price, ` +
           `else ${VENUE_REQUIRE_ORACLE ? "no fill on that pair (fail-closed)" : "the band is off for that pair (VENUE_REQUIRE_ORACLE=0)"}; ` +
           `reference pool ${REF_POOL ? `${REF_VENUE || "any venue"} ${REF_POOL}` : "none (testnet/ref-pool.env)"}`

@@ -32,6 +32,23 @@ describe("band math", () => {
     assert.equal(bandCheck(0n, 1n, 0.127, 500).ok, false);
   });
 
+  test("one-sided band: a pool that pays the order more may be further off (up to favorBps), one that pays less may not", () => {
+    // 3 Dec 2026 testnet trial: the reference pool pushed from 0.1209 to 0.1072 USDC/XLM (-11%), oracle 0.1209.
+    const oracle = 1 / 0.1209; // USDC -> XLM: XLM per USDC
+    const buy = bandCheck(10_000_000n, BigInt(Math.round(1e7 / 0.1072)), oracle, 500, 2000); // 1 USDC buys 9.33 XLM
+    assert.equal(buy.favorable, true);
+    assert.ok(buy.ok, "a buy at the pushed-down price is better for the buyer: used");
+    const sell = bandCheck(10_000_000n, 1_072_000n, 0.1209, 500, 2000); // 1 XLM sells for 0.1072 USDC
+    assert.equal(sell.favorable, false);
+    assert.equal(sell.ok, false, "a sell at the pushed-down price is worse for the seller: not used");
+    // testnet's 0.60 USDC/XLM pools pay a seller 5x the oracle: still out (above the 20% cap)
+    assert.equal(bandCheck(10_000_000n, 6_000_000n, 0.127, 500, 2000).ok, false);
+    assert.equal(bandCheck(10_000_000n, 1_524_000n, 0.127, 500, 2000).ok, true); // 20% more: the edge, in
+    assert.equal(bandCheck(10_000_000n, 1_530_000n, 0.127, 500, 2000).ok, false); // 20.5% more: out
+    // without favorBps the band stays two-sided, as before
+    assert.equal(bandCheck(10_000_000n, 1_400_000n, 0.127, 500).ok, false);
+  });
+
   test("the price in a log line: the coin in USDC whichever side USDC is on", () => {
     assert.ok(Math.abs(shownPrice(1 / 0.6, true) - 0.6) < 1e-12); // USDC -> XLM quote, shown as XLM in USDC
     assert.equal(shownPrice(0.6, false), 0.6);
@@ -94,7 +111,7 @@ const E14 = 100_000_000_000_000;
  * pools: { soroswap: price of XLM in USDC | null, aquarius: [[id, address, price], ...] }; oracle: { token: $ price
  * | null }; the rates are applied both ways with no fee, so a quote's implied price is exactly the pool's price.
  */
-function sandbox({ soroswap = 0.6, aquarius = [["ab12", cid(), 0.37]], oracle = { [USDC]: 1, [XLM]: 0.127 }, oracleAgeSec = 30, ref = null, require = true, maxBps = 500, oracleDown = false } = {}) {
+function sandbox({ soroswap = 0.6, aquarius = [["ab12", cid(), 0.37]], oracle = { [USDC]: 1, [XLM]: 0.127 }, oracleAgeSec = 30, ref = null, require = true, maxBps = 500, favorBps = 2000, oracleDown = false } = {}) {
   const logs = [];
   const writes = [];
   const reads = [];
@@ -144,6 +161,7 @@ function sandbox({ soroswap = 0.6, aquarius = [["ab12", cid(), 0.37]], oracle = 
     PRICE_ORACLE: ORACLE,
     BAND_ON: maxBps > 0,
     VENUE_MAX_DEVIATION_BPS: maxBps,
+    VENUE_FAVOR_MAX_BPS: Math.max(maxBps, favorBps),
     VENUE_REQUIRE_ORACLE: require,
     ORACLE_MAX_AGE_SEC: 600,
     ORACLE_FALLBACK_SEC: 1800,

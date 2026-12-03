@@ -1108,18 +1108,21 @@ export function oracleRate(pIn, pOut, decIn = 7, decOut = 7) {
 }
 
 /**
- * Is a quote (amountIn of tin -> amountOut of tout, raw units) within maxBps of the oracle rate? The deviation is
+ * Is a quote (amountIn of tin -> amountOut of tout, raw units) within the band around the oracle rate? The deviation is
  * symmetric (max(pool/oracle, oracle/pool) - 1), so 0.60 vs 0.127 is 372% whichever way the pair is written.
- * Returns { ok, implied, devBps }.
+ * The band can be one-sided: a quote that pays MORE than the oracle rate (better for whoever sells tin) may be up to
+ * favorBps off, one that pays less up to maxBps. Without favorBps both sides are maxBps.
+ * Returns { ok, implied, devBps, favorable }.
  */
-export function bandCheck(amountIn, amountOut, rate, maxBps) {
+export function bandCheck(amountIn, amountOut, rate, maxBps, favorBps = maxBps) {
   const i = Number(amountIn);
   const o = Number(amountOut);
-  if (!(i > 0) || !(o > 0) || !(rate > 0)) return { ok: false, implied: null, devBps: null };
+  if (!(i > 0) || !(o > 0) || !(rate > 0)) return { ok: false, implied: null, devBps: null, favorable: false };
   const implied = o / i;
   const dev = Math.max(implied / rate, rate / implied) - 1;
   const devBps = Math.round(dev * 10_000);
-  return { ok: devBps <= maxBps, implied, devBps };
+  const favorable = implied > rate;
+  return { ok: devBps <= (favorable ? Math.max(maxBps, favorBps) : maxBps), implied, devBps, favorable };
 }
 
 /**
