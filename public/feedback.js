@@ -17,6 +17,8 @@
   ];
 
   var css =
+    // Room under each page's footer, so the button (16px from the bottom, 40px tall) never covers its last line.
+    ":root:root:root footer.bottom,:root:root:root footer.footer{padding-bottom:calc(72px + var(--bar, 0px))}" +
     ".fb-btn{position:fixed;left:16px;bottom:calc(16px + var(--bar, 0px));z-index:60;display:inline-flex;align-items:center;gap:8px;" +
     "height:40px;padding:0 16px 0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:#1b1b1b;color:#e8e8e8;" +
     "font:600 14px/1 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.01em;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.28);" +
