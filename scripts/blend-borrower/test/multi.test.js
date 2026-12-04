@@ -140,6 +140,16 @@ test("top-up warnings for the bots check: collateral short, wallets that cannot 
   let r = decideMulti(st, targets, cfg);
   assert.deepEqual(r.warnings, ["multi: collateral iBTC short by 0.200000 and the wallet has 0.00000: mint more (fund-multi.sh)"]);
   assert.ok(r.notes.includes(r.warnings[0]));
+  // A small gap from a price move (here 2% of 12000 USD) is no alarm; from 5% it is (warnPct moves the line).
+  const gap = (frac) => {
+    const s = base();
+    s.coins.iBTC.wallet = 0;
+    s.coins.iBTC.ownCollateral = 0.2 * (1 - frac);
+    return s;
+  };
+  assert.deepEqual(decideMulti(gap(0.02), targets, cfg).warnings, []);
+  assert.equal(decideMulti(gap(0.06), targets, cfg).warnings.length, 1);
+  assert.equal(decideMulti(gap(0.02), targets, { ...cfg, collateral: { ...cfg.collateral, warnPct: 1 } }).warnings.length, 1);
   const low = base();
   low.coins.iSOL = coin({ price: 72, curve: SOL, supplied: 100, borrowed: 20, ownDebt: 20, wallet: 1 });
   low.coins.iBTC.wallet = 0;

@@ -103,7 +103,8 @@ floor of 0.1, below `util`.
   there is something to borrow before Iora vaults bring their own.
 - **Collateral.** It keeps `collateral.targetUsd` of one coin (`iBTC`) posted. Iora's coins are minted by the issuer,
   so this collateral grows neither the USDC nor the XLM supply (that is the loop that made XLM borrowing against
-  USDC/XLM collateral misbehave).
+  USDC/XLM collateral misbehave). When the wallet cannot fill a gap, the bots check is warned only once the gap
+  reaches `collateral.warnPct` of `targetUsd` (default 5%), so small price moves do not raise an alarm.
 - **Limits.** `maxDebtUsd` per coin; `MULTI_TARGET_HF` for new borrows. Below `MULTI_MIN_HF` the bot repays, largest
   effective liability first. It never borrows a coin past its `max_util`. When a price is missing or stale it does
   nothing.

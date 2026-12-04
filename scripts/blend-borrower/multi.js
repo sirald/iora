@@ -71,7 +71,8 @@ export function targetUtil(c, irMod, target, bstopRate, overshoot) {
  *   pricesOk                     every coin the bot has a position in has a price
  * }
  * targets: { NAME: { supplyApr, maxBorrowApr, maxDebtUsd, supplyUsd, band } }
- * cfg: { minHf, targetHf, minActionUsd, overshoot, collateral: { coin, targetUsd }, reserve: { NAME: units kept } }
+ * cfg: { minHf, targetHf, minActionUsd, overshoot, collateral: { coin, targetUsd, warnPct }, reserve: { NAME: units kept } }
+ *   collateral.warnPct: warn about a collateral gap the wallet cannot fill only from this % of targetUsd (default 5)
  * Returns { requests: [{ coin, kind: "supply" | "collateral" | "borrow" | "repay", amount }], notes, warnings }.
  * warnings: the notes that ask for a top-up (they are in notes too); the status file carries them to the bots check.
  */
@@ -102,7 +103,8 @@ export function decideMulti(state, targets, cfg) {
       requests.push({ coin: cc, kind: "collateral", amount: add });
       wallet[cc] -= add;
       effCol += usd(cc, add) * cs.curve.c_factor;
-    } else if (missing > 0 && usd(cc, missing) >= cfg.minActionUsd) {
+    } else if (missing > 0 && usd(cc, missing) >= Math.max(cfg.minActionUsd, (cfg.collateral.targetUsd * (cfg.collateral.warnPct ?? 5)) / 100)) {
+      // Only a real gap asks for a top-up: the price moves the collateral's USD value a little on every run.
       warn(`multi: collateral ${cc} short by ${missing.toPrecision(6)} and the wallet has ${wallet[cc].toPrecision(6)}: mint more (fund-multi.sh)`);
     }
   } else if (cc) {
