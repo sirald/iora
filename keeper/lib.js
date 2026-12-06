@@ -221,6 +221,14 @@ export function opsWithAuth(ops) {
 /** True when a sendTransaction error result names a bad sequence number. */
 export const isBadSeq = (name) => /bad_?seq/i.test(String(name || ""));
 
+/**
+ * A transaction's hash as the network knows it: 64 hex characters (what getTransaction looks up). In SDK 17
+ * tx.hash() is a Uint8Array, whose toString("hex") ignores "hex" and gives "241,103,95,...": no RPC finds that.
+ */
+export function txHash(tx) {
+  return Buffer.from(tx.hash()).toString("hex");
+}
+
 /** The sequence to build on: the RPC's, unless we know a later one this account has already used on chain. */
 export function pickSequence(rpcSeq, knownSeq) {
   const a = BigInt(rpcSeq);

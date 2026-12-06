@@ -1,78 +1,13 @@
 // End to end: the standby keeper's real process (keeper.js, unchanged, in a temporary copy, KEEPER_ROLE=standby)
-// against the fake network on 127.0.0.1 (testing/fake-net.js) with one vault and one order that can fill. Nothing
-// leaves the machine: a test network passphrase (no testnet defaults), keys made for the test, no Telegram, no price
-// band (so no oracle and no exchange prices), no .env or testnet files.
+// against the fake network on 127.0.0.1 (testing/fake-net.js, run by testing/run-keeper.js) with one vault and one
+// order that can fill. Nothing leaves the machine.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import crypto from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { after, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { Keypair, StrKey } from "@stellar/stellar-sdk";
-import { FAKE_PASSPHRASE, startFakeNet } from "../testing/fake-net.js";
+import { Keypair } from "@stellar/stellar-sdk";
+import { startFakeNet } from "../testing/fake-net.js";
+import { marketOf, removeTemps, runKeeper } from "../testing/run-keeper.js";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const keeperDir = path.join(here, "..");
-const temps = [];
-after(() => {
-  for (const d of temps) fs.rmSync(d, { recursive: true, force: true });
-});
-const cid = () => StrKey.encodeContract(crypto.randomBytes(32));
-const U = 10_000_000n;
-
-/** One vault with one order: sells 100 USDC for XLM at 0.2 USDC per XLM at most; the pool pays 10 XLM per USDC. */
-const marketOf = (extra = {}) => ({ vault: cid(), usdc: cid(), xlm: cid(), rate: 10, orders: [{ amount: 100n * U, limit: 2_000_000n }], ...extra });
-
-/**
- * Runs `node keeper.js <args>` in a temporary copy against `net` until it exits (killed after maxMs).
- * Resolves { code, out (its log), status (status.json or null), key (its keypair) }.
- */
-function runKeeper(net, market, extraEnv = {}, args = ["--once"], maxMs = 60_000) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "iora-standby-e2e-"));
-  temps.push(dir);
-  const run = path.join(dir, "keeper");
-  fs.mkdirSync(run);
-  for (const f of ["keeper.js", "lib.js", "package.json"]) fs.copyFileSync(path.join(keeperDir, f), path.join(run, f));
-  fs.symlinkSync(path.join(keeperDir, "node_modules"), path.join(run, "node_modules"), "junction");
-  const key = extraEnv.KEEPER_SECRET ? Keypair.fromSecret(extraEnv.KEEPER_SECRET) : Keypair.random();
-  const env = {
-    PATH: process.env.PATH,
-    SYSTEMROOT: process.env.SYSTEMROOT,
-    NETWORK_PASSPHRASE: FAKE_PASSPHRASE,
-    RPC_URL: net.rpcUrl,
-    HORIZON_URL: net.horizonUrl,
-    FACTORY: cid(),
-    USDC: market ? market.usdc : cid(),
-    XLM: market ? market.xlm : cid(),
-    ROUTER: cid(),
-    KEEPER_SECRET: key.secret(),
-    KEEPER_WORKERS: "0",
-    VENUE_MAX_DEVIATION_BPS: "0", // no price band: the fake network has no oracle
-    CEX_PRICES: "0",
-    RPC_TIMEOUT_MS: "1500",
-    RPC_MAX_RPS: "50",
-    LEDGER_SEC: "1",
-    TX_POLL_MS: "250",
-    ...extraEnv,
-  };
-  const child = spawn(process.execPath, ["keeper.js", ...args], { cwd: run, env });
-  let out = "";
-  child.stdout.on("data", (d) => (out += d));
-  child.stderr.on("data", (d) => (out += d));
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => child.kill(), maxMs);
-    child.on("exit", (code, signal) => {
-      clearTimeout(timer);
-      let status = null;
-      try {
-        status = JSON.parse(fs.readFileSync(path.join(run, "status.json"), "utf8"));
-      } catch {}
-      resolve({ code: signal ? signal : code, out, status, key });
-    });
-  });
-}
+after(removeTemps);
 
 describe("the standby keeper, end to end (keeper.js against the fake network)", () => {
   test("it refuses to start with the primary keeper's own key, without PRIMARY_KEEPER, or with an unknown role", async () => {

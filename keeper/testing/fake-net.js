@@ -24,6 +24,8 @@ export const FAKE_PASSPHRASE = "Iora fake network for tests ; 2026";
 // sendTransaction answers PENDING and the fill is written on the next ledger (getTransaction: SUCCESS, or FAILED when
 // the order no longer allows it). takenAfterLooks: after that many `execute` simulations of an order, someone else
 // fills it (it closes). state.orders: the orders now; state.sent: every transaction sent { hash, fn, ledger, source }.
+// sendLost: the first that many transactions sent get in as usual, but their answer is lost (the RPC answers HTTP
+// 503): the keeper must look them up by their hash before it sends again.
 export async function startFakeNet({ ledgerMs = 400, rpcLagLedgers = 0, streamDropAfter = 0, stream = true, vaults = 0, secondRpc = null, latencyMs = 0, streamDelayMs = 0, chained = null, market = null } = {}) {
   const vaultIds = Array.from({ length: vaults }, () => StrKey.encodeContract(crypto.randomBytes(32)));
   if (market) vaultIds.unshift(market.vault);
@@ -34,6 +36,7 @@ export async function startFakeNet({ ledgerMs = 400, rpcLagLedgers = 0, streamDr
     state.orders = market.orders.map((o) => ({ amount_in: BigInt(o.amount), filled_in: 0n, limit_price: BigInt(o.limit), status: "Open", looks: 0 }));
   }
   const txs = new Map(); // hash -> { ledger, envelope, ok, value }: transactions sent, written on the ledger after
+  let sendLost = market ? Number(market.sendLost) || 0 : 0; // see `market`
   const seqs = new Map(); // account key (base64) -> its sequence number
   const lastOwner = chained ? Array.from({ length: chained.buckets }, () => StrKey.encodeEd25519PublicKey(crypto.randomBytes(32))) : [];
   const u32 = (n) => xdr.ScVal.scvU32(n);
@@ -271,7 +274,14 @@ export async function startFakeNet({ ledgerMs = 400, rpcLagLedgers = 0, streamDr
         }
       }
       else if (method === "getLedgerEntries") out = ledgerEntries(id, params);
-      else if (market && method === "sendTransaction") out = sendTx(id, params);
+      else if (market && method === "sendTransaction") {
+        out = sendTx(id, params);
+        if (sendLost > 0) {
+          sendLost--;
+          res.writeHead(503, { "content-type": "application/json" }).end("{}"); // it got in; the answer is lost
+          return;
+        }
+      }
       else if (market && method === "getTransaction") out = getTx(id, params);
       else if (method === "getFeeStats") out = ok(id, { sorobanInclusionFee: { p70: "100" }, inclusionFee: { p70: "100" }, latestLedger: rpcLedger() });
       else out = fail(id, `fake RPC: ${method} is not served`);

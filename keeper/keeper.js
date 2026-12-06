@@ -101,6 +101,7 @@ import {
   xlmSetting,
   authAsked,
   opsWithAuth,
+  txHash,
   refPoolSetting,
   bestSeen,
   GraceClock,
@@ -1039,7 +1040,7 @@ async function submit(tx, signer = kp, { ttl = false } = {}) {
     return { ok: false, retry: true, budget: true, error: `${why} used up; not sent` };
   }
   tx.sign(signer);
-  const hash = tx.hash().toString("hex");
+  const hash = txHash(tx); // hex: lookupTx finds it by this when the answer to sending is lost
   const held = feeBudget.reserve(maxFee);
   const res = await sendAndFollow(tx, hash, maxFee);
   const timer = fillTraceCtx.getStore();

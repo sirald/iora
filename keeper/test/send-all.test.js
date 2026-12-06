@@ -38,9 +38,10 @@ async function fakeRpc({ reply = "PENDING", delayMs = 0 } = {}) {
       if (method !== "sendTransaction") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -1, message: "no" } }));
       st.sends++;
       const tx = TransactionBuilder.fromXDR(params.transaction, PASS);
-      st.hashes.push(tx.hash().toString("hex"));
+      const hash = Buffer.from(tx.hash()).toString("hex"); // hex, like a real RPC (tx.hash() is a Uint8Array)
+      st.hashes.push(hash);
       if (reply === "hang") return;
-      const out = JSON.stringify({ jsonrpc: "2.0", id, result: { status: reply, hash: tx.hash().toString("hex"), latestLedger: 10, latestLedgerCloseTime: "0" } });
+      const out = JSON.stringify({ jsonrpc: "2.0", id, result: { status: reply, hash, latestLedger: 10, latestLedgerCloseTime: "0" } });
       setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end(out), delayMs);
     });
   });
