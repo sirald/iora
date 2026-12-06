@@ -236,6 +236,7 @@ function sandbox({ soroswap = 0.6, aquarius = [["ab12", cid(), 0.37]], oracle = 
     notify: async () => {},
     kp: Keypair.random(),
     crossKey: (a, b) => `${a.key}|${b.key}`,
+    STANDBY: false, // the primary keeper (standby.test.js covers the standby)
   });
   vm.runInContext(code, ctx);
   // exchange prices: two sources per coin, cexAgeSec old

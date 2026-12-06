@@ -316,6 +316,7 @@ function sandbox({ pool = () => reserve(10_000n * U, 9_000n * U), sim = () => ({
     batchFills: 0,
     batchOffUntil: 0,
     retryRoute: lib.retryRoute,
+    STANDBY: false, // the primary keeper (standby.test.js covers the standby)
   });
   vm.runInContext(code, ctx);
   return { ctx, calls };

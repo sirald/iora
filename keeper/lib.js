@@ -1533,3 +1533,140 @@ export class CashWaitBoard {
     return out;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Standby keeper (KEEPER_ROLE=standby): a second keeper with a key of its own. It fills only what has stayed
+// fillable for STANDBY_GRACE_LEDGERS ledgers: what the primary keeper missed, or everything while it is down. The
+// two never talk; each reads the chain. Filling is open to anyone and the vault refuses a second fill of the same
+// order or part, so the most a race between the two can cost is one transaction fee.
+// ---------------------------------------------------------------------------
+
+const G_ADDRESS = /^G[A-Z2-7]{55}$/;
+
+/**
+ * The keeper's role from its settings: { ok: true, role, standby, grace, primary, warn } or { ok: false, error }.
+ * - KEEPER_ROLE: "primary" (the default) or "standby". Anything else is refused, so that a typo cannot start a
+ *   second primary keeper.
+ * - STANDBY_GRACE_LEDGERS (standby only): how many ledgers an order must stay fillable before the standby sends;
+ *   default 12 (about a minute). 0 sends at once (a race drill on testnet).
+ * - PRIMARY_KEEPER (standby only, required): the primary keeper's G address. A standby with that very key would
+ *   collide with the primary on sequence numbers, so it refuses to start.
+ * `own`: this keeper's address. `isAddress` checks an address fully (keeper.js passes the SDK's check); by default
+ * only its shape is checked. A primary ignores the standby settings, as before they existed.
+ */
+export function roleSettings(cfg = {}, own = "", isAddress = (a) => G_ADDRESS.test(a)) {
+  const raw = String(cfg.KEEPER_ROLE ?? "").trim();
+  const role = raw.toLowerCase() || "primary";
+  if (role !== "primary" && role !== "standby") return { ok: false, error: `KEEPER_ROLE=${raw} is not a role (primary or standby)` };
+  const primary = String(cfg.PRIMARY_KEEPER ?? "").trim();
+  if (role === "primary") {
+    const warn = primary && primary !== own ? `PRIMARY_KEEPER names another key (${primary}) but KEEPER_ROLE is not standby: this keeper runs as the primary` : null;
+    return { ok: true, role, standby: false, grace: 0, primary: primary || null, warn };
+  }
+  const g = String(cfg.STANDBY_GRACE_LEDGERS ?? "").trim();
+  const grace = g === "" ? 12 : Number(g);
+  if (!Number.isInteger(grace) || grace < 0 || grace > 17_280) {
+    return { ok: false, error: `STANDBY_GRACE_LEDGERS=${g} is not a whole number of ledgers from 0 to 17280` };
+  }
+  if (!primary) return { ok: false, error: "KEEPER_ROLE=standby needs PRIMARY_KEEPER (the primary keeper's G address)" };
+  if (!isAddress(primary)) return { ok: false, error: `PRIMARY_KEEPER=${primary} is not a valid G address` };
+  if (primary === own) {
+    return { ok: false, error: "PRIMARY_KEEPER is this keeper's own address: a standby needs a key of its own (the same key collides with the primary on sequence numbers)" };
+  }
+  return { ok: true, role, standby: true, grace, primary, warn: null };
+}
+
+/**
+ * Standby: since which ledger each order (or crossing pair) has been fillable. `see` is called every time its fill
+ * simulates fine; it is due once it has been fillable for `grace` ledgers. The clock starts again when the order
+ * changed (`stamp`: someone filled part of it, its next part moved), and when it was not seen fillable for more than
+ * `maxGap` ledgers (it may not have been fillable all that time). `drop` ends it: filled, closed or no longer
+ * fillable. `--once` uses maxGap = Infinity: its two scans are a whole grace apart.
+ */
+export class GraceClock {
+  constructor({ grace = 12, maxGap = null } = {}) {
+    this.grace = Math.max(0, Number(grace) || 0);
+    this.maxGap = maxGap ?? Math.max(3, Math.ceil(this.grace / 2));
+    this.map = new Map(); // key -> { since, last, stamp }
+  }
+
+  /**
+   * `key` is fillable at `ledger` in state `stamp`: { due, since, waited, left, at, first } (`at`: the ledger it is
+   * due; `first`: the clock started with this sighting).
+   * An unknown ledger (0, NaN) is never due and changes nothing. A ledger older than one seen before (a lagging RPC)
+   * does not move the clock back.
+   */
+  see(key, ledger, stamp = "") {
+    if (!(Number.isFinite(ledger) && ledger > 0)) return { due: false, since: null, waited: 0, left: this.grace, at: null, first: false };
+    let e = this.map.get(key);
+    const first = !e || e.stamp !== stamp || ledger - e.last > this.maxGap;
+    if (first) {
+      e = { since: ledger, last: ledger, stamp };
+      this.map.set(key, e);
+    } else if (ledger > e.last) e.last = ledger;
+    const waited = e.last - e.since;
+    return { due: waited >= this.grace, since: e.since, waited, left: Math.max(0, this.grace - waited), at: e.since + this.grace, first };
+  }
+
+  /** The clock of `key` ends (filled, closed, no longer fillable). */
+  drop(key) {
+    this.map.delete(key);
+  }
+
+  get size() {
+    return this.map.size;
+  }
+
+  /** The latest start of the running clocks (when that one is due, all are); 0 when none runs. */
+  latestSince() {
+    let m = 0;
+    for (const e of this.map.values()) if (e.since > m) m = e.since;
+    return m;
+  }
+
+  /**
+   * For status.json at `ledger`: { count, grace_ledgers, longest: [{ order, since_ledger, ledgers }] } (at most
+   * `max`, the longest waits first; `label` shows a key). Clocks not seen for more than maxGap ledgers are removed
+   * first: they would start again anyway.
+   */
+  summary(ledger, label = (k) => k, max = 10) {
+    if (Number.isFinite(ledger) && ledger > 0) for (const [k, e] of this.map) if (ledger - e.last > this.maxGap) this.map.delete(k);
+    const list = [...this.map].sort((a, b) => a[1].since - b[1].since).slice(0, max);
+    return {
+      count: this.map.size,
+      grace_ledgers: this.grace,
+      longest: list.map(([k, e]) => ({ order: label(k), since_ledger: e.since, ledgers: Math.max(0, (ledger || e.last) - e.since) })),
+    };
+  }
+}
+
+/** An order's status as the contract returns it (["Open"], { tag: "Open" } or "Open", by SDK version), as a name. */
+export function statusName(s) {
+  if (Array.isArray(s)) return String(s[0]);
+  if (s && typeof s === "object" && "tag" in s) return String(s.tag);
+  return String(s);
+}
+
+/**
+ * Contract errors that, in the simulation of a fill run again right after it failed ON CHAIN, mean that someone
+ * else filled the order first: OrderNotFound (3), OrderNotOpen (4), FillTooLarge (7: less is left than the fill
+ * needs) and TooEarly (31: the scheduled part was filled and the next one is not due yet).
+ */
+export const RACE_LOST_CODES = Object.freeze([3, 4, 7, 31]);
+
+/**
+ * Did the order move on since `before`, the copy a fill was sized from? `after`: the order read again now, null when
+ * it is gone (OrderNotFound), undefined when it could not be read. The reason, or null (unchanged, or unknown).
+ */
+export function orderMovedOn(before, after) {
+  if (after === null) return "the order is gone";
+  if (!after || typeof after !== "object" || !before) return null;
+  if (after.status !== undefined && statusName(after.status) !== "Open") return `the order is no longer open (${statusName(after.status)})`;
+  try {
+    if (BigInt(after.filled_in) > BigInt(before.filled_in)) return "the order was filled further";
+    if (BigInt(after.amount_in) !== BigInt(before.amount_in)) return "the order changed";
+  } catch {
+    return null;
+  }
+  return null;
+}

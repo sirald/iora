@@ -3,7 +3,7 @@
 // 127.0.0.1 only. Ledgers advance on a timer. Nothing leaves the machine.
 import http from "node:http";
 import crypto from "node:crypto";
-import { Address, SorobanDataBuilder, StrKey, TransactionBuilder, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Address, Keypair, SorobanDataBuilder, StrKey, TransactionBuilder, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
 
 export const FAKE_PASSPHRASE = "Iora fake network for tests ; 2026";
 
@@ -18,10 +18,23 @@ export const FAKE_PASSPHRASE = "Iora fake network for tests ; 2026";
 // chained: a version 9 factory (buckets as chains) instead: { buckets (non-empty ones, of 256), len (each bucket's
 // length in `heads`), slowAfter (bucket reads after this many answer only after slowMs) }. Its `bucket` pages are empty,
 // so it lists no vaults; it is there for the TTL job list (the 2026-11-27 stall: 228 bucket reads in a row).
-export async function startFakeNet({ ledgerMs = 400, rpcLagLedgers = 0, streamDropAfter = 0, stream = true, vaults = 0, secondRpc = null, latencyMs = 0, streamDelayMs = 0, chained = null } = {}) {
+// market: one (legacy, USDC -> XLM) vault with open orders that fill, for the standby keeper's tests:
+// { vault, usdc, xlm, rate (XLM out per USDC in), orders: [{ amount, limit }], takenAfterLooks }. The factory lists the
+// vault first; any contract quotes `router_get_amounts_out` at `rate`; every account exists (getLedgerEntries);
+// sendTransaction answers PENDING and the fill is written on the next ledger (getTransaction: SUCCESS, or FAILED when
+// the order no longer allows it). takenAfterLooks: after that many `execute` simulations of an order, someone else
+// fills it (it closes). state.orders: the orders now; state.sent: every transaction sent { hash, fn, ledger, source }.
+export async function startFakeNet({ ledgerMs = 400, rpcLagLedgers = 0, streamDropAfter = 0, stream = true, vaults = 0, secondRpc = null, latencyMs = 0, streamDelayMs = 0, chained = null, market = null } = {}) {
   const vaultIds = Array.from({ length: vaults }, () => StrKey.encodeContract(crypto.randomBytes(32)));
+  if (market) vaultIds.unshift(market.vault);
   // hang: the RPC takes requests but never answers; tooMany: the RPC answers HTTP 429 (with Retry-After: 1)
-  const state = { ledger: 1000, calls: {}, streamConnections: 0, streamClients: new Set(), events: [], hang: false, tooMany: false, bucketReads: 0 };
+  const state = { ledger: 1000, calls: {}, streamConnections: 0, streamClients: new Set(), events: [], hang: false, tooMany: false, bucketReads: 0, orders: [], sent: [] };
+  const expiry = BigInt(Math.floor(Date.now() / 1000) + 3600);
+  if (market) {
+    state.orders = market.orders.map((o) => ({ amount_in: BigInt(o.amount), filled_in: 0n, limit_price: BigInt(o.limit), status: "Open", looks: 0 }));
+  }
+  const txs = new Map(); // hash -> { ledger, envelope, ok, value }: transactions sent, written on the ledger after
+  const seqs = new Map(); // account key (base64) -> its sequence number
   const lastOwner = chained ? Array.from({ length: chained.buckets }, () => StrKey.encodeEd25519PublicKey(crypto.randomBytes(32))) : [];
   const u32 = (n) => xdr.ScVal.scvU32(n);
   const entry = (k, v) => new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(k), val: v });
@@ -50,20 +63,152 @@ export async function startFakeNet({ ledgerMs = 400, rpcLagLedgers = 0, streamDr
   const ok = (id, result) => JSON.stringify({ jsonrpc: "2.0", id, result });
   const fail = (id, message) => JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32600, message } });
 
-  function simulate(id, params) {
-    let fn = "?";
-    let args = [];
+  // ----- the market's vault (see `market`) -----
+  const i128 = (n) => nativeToScVal(BigInt(n), { type: "i128" });
+  const orderVal = (o) =>
+    xdr.ScVal.scvMap([
+      entry("amount_in", i128(o.amount_in)),
+      entry("expiry", nativeToScVal(expiry, { type: "u64" })),
+      entry("filled_in", i128(o.filled_in)),
+      entry("limit_price", i128(o.limit_price)),
+      entry("max_impact_bps", u32(10_000)),
+      entry("min_fill", i128(o.amount_in)),
+      entry("status", xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(o.status)])),
+      entry("trigger_price", i128(0n)),
+    ]);
+  /** The contract error a fill of `amount` of order `id` meets now (0: none). */
+  const fillCheck = (id, amount) => {
+    const o = state.orders[id];
+    if (!o) return 3;
+    if (o.status !== "Open") return 4;
+    if (amount > o.amount_in - o.filled_in) return 7;
+    return 0;
+  };
+  /** The parts of a contract call: { contract, fn, args }, or null. */
+  function callOf(tx) {
     try {
-      const tx = TransactionBuilder.fromXDR(params.transaction, FAKE_PASSPHRASE);
       // XDR fields are properties in SDK 17 and functions in older versions
       const get = (o, k) => (typeof o[k] === "function" ? o[k]() : o[k]);
       const inv = get(tx.operations[0].func, "invokeContract");
-      fn = String(get(inv, "functionName"));
-      args = get(inv, "args") || [];
+      return { contract: Address.fromScAddress(get(inv, "contractAddress")).toString(), fn: String(get(inv, "functionName")), args: get(inv, "args") || [] };
+    } catch {
+      return null;
+    }
+  }
+  function sendTx(id, params) {
+    const tx = TransactionBuilder.fromXDR(params.transaction, FAKE_PASSPHRASE);
+    const hash = Buffer.from(tx.hash()).toString("hex"); // hash() is a Uint8Array in SDK 17: hex like the real RPC
+    const c = callOf(tx) || { fn: "?", args: [] };
+    state.sent.push({ hash, fn: c.fn, ledger: state.ledger, source: tx.source });
+    seqs.set(xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(tx.source).xdrPublicKey() })).toXDR("base64"), BigInt(tx.sequence));
+    // written on the next ledger: a fill that the order still allows goes through
+    let value = 0n;
+    let okTx = false;
+    if (market && c.contract === market.vault && c.fn === "execute") {
+      const oid = Number(scValToNative(c.args[0]));
+      const amount = BigInt(scValToNative(c.args[1]));
+      if (!fillCheck(oid, amount)) {
+        const o = state.orders[oid];
+        o.filled_in += amount;
+        if (o.filled_in >= o.amount_in) o.status = "Filled";
+        value = amount * BigInt(market.rate);
+        okTx = true;
+      }
+    }
+    txs.set(hash, { ledger: state.ledger + 1, envelope: params.transaction, ok: okTx, value });
+    return ok(id, { status: "PENDING", hash, latestLedger: rpcLedger(), latestLedgerCloseTime: String(Math.floor(Date.now() / 1000)) });
+  }
+  function getTx(id, params) {
+    const t = txs.get(params && params.hash);
+    const head = { latestLedger: rpcLedger(), latestLedgerCloseTime: String(Math.floor(Date.now() / 1000)), oldestLedger: 1, oldestLedgerCloseTime: "0" };
+    if (!t || rpcLedger() < t.ledger) return ok(id, { status: "NOT_FOUND", ...head });
+    const opRes = xdr.OperationResult.opInner(
+      xdr.OperationResultTr.invokeHostFunction(
+        t.ok ? xdr.InvokeHostFunctionResult.invokeHostFunctionSuccess(Buffer.alloc(32)) : xdr.InvokeHostFunctionResult.invokeHostFunctionTrapped(),
+      ),
+    );
+    const result = new xdr.TransactionResult({
+      feeCharged: 1234n,
+      result: t.ok ? xdr.TransactionResultResult.txSuccess([opRes]) : xdr.TransactionResultResult.txFailed([opRes]),
+      ext: xdr.TransactionResultExt.v0(),
+    });
+    const meta = xdr.TransactionMeta.v3(
+      new xdr.TransactionMetaV3({
+        ext: xdr.ExtensionPoint.v0(),
+        txChangesBefore: [],
+        operations: [],
+        txChangesAfter: [],
+        sorobanMeta: t.ok ? new xdr.SorobanTransactionMeta({ ext: xdr.SorobanTransactionMetaExt.v0(), events: [], returnValue: i128(t.value), diagnosticEvents: [] }) : null,
+      }),
+    );
+    return ok(id, {
+      status: t.ok ? "SUCCESS" : "FAILED",
+      ...head,
+      ledger: t.ledger,
+      createdAt: String(Math.floor(Date.now() / 1000)),
+      applicationOrder: 1,
+      feeBump: false,
+      envelopeXdr: t.envelope,
+      resultXdr: result.toXDR("base64"),
+      resultMetaXdr: meta.toXDR("base64"),
+    });
+  }
+  /** Every account asked for exists, with the sequence number of its last transaction sent here. */
+  function ledgerEntries(id, params) {
+    const entries = [];
+    for (const k of (market && params && params.keys) || []) {
+      const key = xdr.LedgerKey.fromXdr(k, "base64");
+      if (key.type !== "account") continue;
+      const acc = new xdr.AccountEntry({
+        accountId: key.value.accountId,
+        balance: 1_000_000_000n,
+        seqNum: seqs.get(k) ?? 4_294_967_296_000n,
+        numSubEntries: 0,
+        inflationDest: null,
+        flags: 0,
+        homeDomain: "",
+        thresholds: Buffer.from([1, 0, 0, 0]),
+        signers: [],
+        ext: xdr.AccountEntryExt.v0(),
+      });
+      entries.push({ key: k, xdr: xdr.LedgerEntryData.account(acc).toXDR("base64"), lastModifiedLedgerSeq: rpcLedger() });
+    }
+    return ok(id, { entries, latestLedger: rpcLedger() });
+  }
+
+  function simulate(id, params) {
+    let fn = "?";
+    let args = [];
+    let contract = null;
+    try {
+      const c = callOf(TransactionBuilder.fromXDR(params.transaction, FAKE_PASSPHRASE));
+      if (c) ({ fn, args, contract } = c);
     } catch {}
     count(`simulate:${fn}`);
     const base = { latestLedger: rpcLedger(), minResourceFee: "100", transactionData: emptyData };
     const answer = (v) => ok(id, { ...base, results: [{ auth: [], xdr: v.toXDR("base64") }] });
+    if (market && fn === "router_get_amounts_out") {
+      const amount = BigInt(scValToNative(args[0]));
+      return answer(xdr.ScVal.scvVec([i128(amount), i128(amount * BigInt(market.rate))]));
+    }
+    if (market && contract === market.vault) {
+      if (fn === "get_config") return answer(xdr.ScVal.scvMap([entry("usdc", new Address(market.usdc).toScVal()), entry("xlm", new Address(market.xlm).toScVal())]));
+      if (fn === "get_order") {
+        const o = state.orders[Number(scValToNative(args[0]))];
+        return o ? answer(orderVal(o)) : ok(id, { latestLedger: rpcLedger(), error: "HostError: Error(Contract, #3)" });
+      }
+      if (fn === "execute") {
+        const oid = Number(scValToNative(args[0]));
+        const amount = BigInt(scValToNative(args[1]));
+        const code = fillCheck(oid, amount);
+        const o = state.orders[oid];
+        if (o && ++o.looks === market.takenAfterLooks) {
+          o.filled_in = o.amount_in; // someone else fills it right after this look
+          o.status = "Filled";
+        }
+        return code ? ok(id, { latestLedger: rpcLedger(), error: `HostError: Error(Contract, #${code})` }) : answer(i128(amount * BigInt(market.rate)));
+      }
+    }
     if (chained) {
       if (fn === "bucket_count") return answer(u32(256));
       if (fn === "vault_count") return answer(u32(0));
@@ -125,7 +270,9 @@ export async function startFakeNet({ ledgerMs = 400, rpcLagLedgers = 0, streamDr
           return;
         }
       }
-      else if (method === "getLedgerEntries") out = ok(id, { entries: [], latestLedger: rpcLedger() });
+      else if (method === "getLedgerEntries") out = ledgerEntries(id, params);
+      else if (market && method === "sendTransaction") out = sendTx(id, params);
+      else if (market && method === "getTransaction") out = getTx(id, params);
       else if (method === "getFeeStats") out = ok(id, { sorobanInclusionFee: { p70: "100" }, inclusionFee: { p70: "100" }, latestLedger: rpcLedger() });
       else out = fail(id, `fake RPC: ${method} is not served`);
       if (latencyMs > 0) setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end(out), latencyMs);

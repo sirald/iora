@@ -103,6 +103,10 @@ import {
   opsWithAuth,
   refPoolSetting,
   bestSeen,
+  GraceClock,
+  RACE_LOST_CODES,
+  orderMovedOn,
+  roleSettings,
 } from "./lib.js";
 
 // ---------------------------------------------------------------------------
@@ -363,6 +367,19 @@ for (const m of String(cfg.PAIRS || "").split(",")) {
 const allowedTokens = new Set(); // from the factories' allowed_tokens
 const sym = (a) => SYM[a] || short(a);
 const kp = Keypair.fromSecret(cfg.KEEPER_SECRET);
+// ----- role: the primary keeper (the default) or a standby (KEEPER_ROLE=standby) -----
+// A standby is a second keeper with a key of its own, run somewhere else. It fills only what has stayed fillable
+// for STANDBY_GRACE_LEDGERS ledgers (default 12, about a minute): what the primary keeper missed, or everything
+// while the primary is down. The two never talk; each reads the chain. A standby needs PRIMARY_KEEPER (the
+// primary's G address) and refuses to start with the primary's own key (lib.js roleSettings).
+const ROLE = roleSettings(cfg, kp.publicKey(), (a) => StrKey.isValidEd25519PublicKey(a));
+if (!ROLE.ok) {
+  console.error(`Not started: ${ROLE.error}`);
+  process.exit(1);
+}
+const STANDBY = ROLE.standby;
+const GRACE_LEDGERS = ROLE.grace;
+const PRIMARY_KEEPER = ROLE.primary;
 const server = makeServer(RPC_URLS);
 
 // ----- worker accounts: several fills per ledger -----
@@ -370,14 +387,16 @@ const server = makeServer(RPC_URLS);
 // accounts are extra sending accounts derived from the keeper key (nothing new to store); each sends its own
 // transaction in the same ledger. The fill fee always goes to the main keeper account. The main account creates
 // the workers and tops them up with XLM for network fees.
-const WORKERS = Math.max(0, Math.min(50, Number(cfg.KEEPER_WORKERS ?? 9)));
+// A standby has no workers unless KEEPER_WORKERS says so: its key only needs XLM for the fees of the odd fill.
+const WORKERS = Math.max(0, Math.min(50, Number(cfg.KEEPER_WORKERS ?? (STANDBY ? 0 : 9))));
 // ----- batch filler: several fills in one transaction -----
 // With BATCH set (testnet/batch.env), fills that are ready at the same time go out together through the batch
 // contract's `fill_many`. Measured on testnet and the same on mainnet: 6 fills fit in one transaction (the limit is
 // the 16384 bytes of events per transaction), so the default is 5. A fill that fails inside a batch does not stop the
 // others; it is then tried alone, which gives the real reason. The network allows about 55 fills per ledger in
 // total (580M instructions, about 10.4M per fill), which ten sending accounts reach.
-const BATCH = (cfg.BATCH || "").trim();
+// A standby sends every fill alone: each order waits for its own grace.
+const BATCH = STANDBY ? "" : (cfg.BATCH || "").trim();
 const BATCH_SIZE = Math.max(1, Math.min(6, Number(cfg.BATCH_SIZE || 5)));
 const BATCH_WAIT_MS = Number(cfg.BATCH_WAIT_MS || 400);
 // ----- crossing: two opposite orders in version 10 vaults fill each other, with no pool in between -----
@@ -404,7 +423,11 @@ const signers = [{ kp, chain: Promise.resolve(), queued: 0 }];
 const args = process.argv.slice(2);
 const ONCE = args.includes("--once");
 const VENUE_CHECK = args.includes("--venue-check"); // read-only check of the other venues; see venueCheck()
-const DO_TTL = args.includes("--ttl");
+const DO_TTL = args.includes("--ttl") && !STANDBY; // a standby leaves TTL upkeep to the primary keeper
+// Standby: since which ledger each order (and crossing pair) has been fillable (see standbyHold). The two scans of
+// --once are a whole grace apart, so there a gap between two sightings does not start the clock again.
+const graceClock = new GraceClock({ grace: GRACE_LEDGERS, maxGap: ONCE ? Infinity : null });
+let standbyFills = 0;
 
 const TG_TOKEN = cfg.TELEGRAM_BOT_TOKEN || "";
 const TG_CHAT = cfg.TELEGRAM_CHAT_ID || "";
@@ -777,7 +800,7 @@ async function notify(text, { topic = null, everySec = 0 } = {}) {
     const res = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendMessage`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chat_id: TG_CHAT, text: `[Iora] ${text}`, disable_web_page_preview: true }),
+      body: JSON.stringify({ chat_id: TG_CHAT, text: `${STANDBY ? "[Iora standby]" : "[Iora]"} ${text}`, disable_web_page_preview: true }),
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) console.error(`telegram error: ${res.status}`);
@@ -1072,8 +1095,10 @@ const freeSigner = () => signers.reduce((a, b) => (b.queued < a.queued ? b : a))
 /**
  * Simulate and, if it succeeds, sign and send. anySigner: fills pick a free account; everything else goes from the main account.
  * accept: optional check of the simulated return value; when it says no, nothing is sent ({ skipped: true, value }).
+ * hold: standby only (standbyHold); while it holds the fill, nothing is queued or sent ({ held: true, wait }).
  */
-function write(contractId, method, callArgs, anySigner = false, { accept = null } = {}) {
+function write(contractId, method, callArgs, anySigner = false, { accept = null, hold = null } = {}) {
+  if (hold) return holdFirst(contractId, method, callArgs, hold, () => write(contractId, method, callArgs, anySigner, { accept }));
   return serialized(
     async (signer) => {
       for (let attempt = 0; ; attempt++) {
@@ -1105,6 +1130,19 @@ function write(contractId, method, callArgs, anySigner = false, { accept = null 
     },
     anySigner ? freeSigner() : signers[0],
   );
+}
+
+/**
+ * Standby: the fill is simulated first with a free read (no account read, no place in the sending queue). While it
+ * has not been fillable for the whole grace, that is all ({ held: true, wait }: what the hold said). Once it has, it
+ * goes on like any fill: its own simulation right before signing decides, as always.
+ */
+async function holdFirst(contractId, method, callArgs, hold, go) {
+  const pre = await readAt(contractId, method, callArgs);
+  if (!pre.ok) return { ok: false, error: pre.error, code: pre.code };
+  const wait = hold(pre.ledger);
+  if (wait) return { ok: false, held: true, wait, error: "within the standby grace; not sent" };
+  return go();
 }
 
 const pendingFills = [];
@@ -2921,10 +2959,11 @@ const routeMiss = new Map();
 let scanNo = 0;
 stats.onchainFailures = 0;
 stats.failedFeesStroop = 0n;
+stats.racesLost = 0; // fills that failed on chain because another keeper filled the order first (raceLost)
 
 /** Forgets everything kept about a closed order (memory stays flat on a long run). */
 function forgetClosed(key) {
-  forgetOrder(key, [closed, stuck, lastNote, schedules, failGuard.map, routeMiss]);
+  forgetOrder(key, [closed, stuck, lastNote, schedules, failGuard.map, routeMiss, graceClock.map]);
   cashWait.clear(key);
 }
 
@@ -3126,6 +3165,88 @@ async function cashNotices() {
   }
 }
 
+// ----- fills lost to another keeper, and the standby's grace -----
+
+/**
+ * A fill (or cross) that failed ON CHAIN: did another keeper fill the order first, in the same ledger? Its own
+ * simulation, run again now for free, fails with OrderNotFound, OrderNotOpen, FillTooLarge or TooEarly; or an order
+ * of it, read again, is gone, no longer open, or filled further than the copy the fill was sized from (`orders`:
+ * [vault, copy] pairs). Returns the reason, or null: a real failure, counted towards the pause as before (so is one
+ * that cannot be checked because a read fails).
+ */
+async function raceLost(contractId, method, callArgs, orders) {
+  try {
+    const sim = await read(contractId, method, callArgs);
+    if (!sim.ok && RACE_LOST_CODES.includes(sim.code)) return `its simulation now says ${errText(sim)}`;
+    for (const [vault, o] of orders) {
+      const now = await read(vault, "get_order", [u32(o.id)]);
+      const moved = orderMovedOn(o, now.ok ? now.value : now.code === 3 ? null : undefined);
+      if (moved) return moved;
+    }
+  } catch {}
+  return null;
+}
+
+/** A fill lost to another keeper (raceLost): in the statistics, but no pause and no rest; read again next scan. */
+function raceSeen(vault, key, tag, r, why) {
+  stats.failures++;
+  stats.onchainFailures++;
+  stats.racesLost++;
+  if (r.charged) stats.failedFeesStroop += BigInt(r.charged);
+  const paid = r.charged ? `${fmt(BigInt(r.charged))} XLM` : "?";
+  log(`${tag} failed ON CHAIN: filled by someone else first (${why}; fee paid ${paid}, tx=${r.hash || "?"}); not counted towards a pause`);
+  if (vault) {
+    dirty.add(vault); // its orders are read again on the next scan
+    schedules.delete(key); // a scheduled order's next part has moved
+  }
+  return "raced";
+}
+
+/** The ledger the keeper knows of (stream or RPC); 0 before the first one. */
+function currentLedger() {
+  return Math.max(ledgerWatch.seq || 0, latestCache.seq || 0);
+}
+
+/**
+ * Standby: the hold for write() (see holdFirst). It says nothing (null: send) once the order or crossing pair `key`
+ * has been fillable for STANDBY_GRACE_LEDGERS ledgers in a row, unchanged (`stamp`); until then what it waits for.
+ * Before that the primary keeper has its turn: it fills within a ledger or two when it runs.
+ */
+function standbyHold(key, stamp) {
+  return (ledger) => {
+    const g = graceClock.see(key, ledger || currentLedger(), stamp);
+    return g.due ? null : g;
+  };
+}
+
+/** Standby: the order can fill but is still within its grace; said once per wait (and every 10 min). */
+function graceWaiting(vault, o, tag, remaining, tin, g) {
+  waiting(vault, o, tag, remaining, tin, `grace waiting (standby): fillable since ledger ${g.since}; sent at ledger ${g.at} if it still is and nobody filled it`);
+  return "grace";
+}
+
+/** Standby: a crossing pair that can go but is still within its grace; said when its wait starts. */
+function crossGraceWaiting(tag, g) {
+  if (g.first) log(`cross ${tag} grace waiting (standby): can go since ledger ${g.since}; sent at ledger ${g.at} if it still can and nobody filled the orders`);
+  return "grace";
+}
+
+/**
+ * Standby: a fill went through. The primary keeper left this order (or pair) fillable for the whole grace: it is
+ * late or down. In the log every time, and on Telegram at most once an hour.
+ */
+async function standbyFilled(key, tag, r) {
+  standbyFills++;
+  const e = graceClock.map.get(key);
+  const waited = e ? `${Math.max(0, (r.ledger || currentLedger()) - e.since)} ledgers` : "the grace";
+  log(`STANDBY FILL ${tag}: it had been fillable for ${waited} and the primary keeper ${short(PRIMARY_KEEPER)} did not fill it`);
+  await notify(
+    `The standby keeper filled ${tag}: it had been fillable for ${waited} and the primary keeper (${short(PRIMARY_KEEPER)}) did not fill it. ` +
+      `The primary keeper is late or has stopped; please check it. (${standbyFills} standby fill(s) since the standby started)`,
+    { topic: "standby-fill", everySec: 3600 },
+  );
+}
+
 function priceNoteFor(tin, tout, fill, q, limit) {
   if ((q === null || q <= 0n) && bandNoteFor(tin, tout)) return `no pool within the oracle band: ${bandNoteFor(tin, tout)}`;
   if (q === null || q <= 0n) return `no pool can quote ${fmt(fill)} ${sym(tin)} right now`;
@@ -3135,7 +3256,17 @@ function priceNoteFor(tin, tout, fill, q, limit) {
   return `market ${(Number(q) / Number(fill)).toFixed(4)} < target ${target.toFixed(4)} ${sym(tout)}/${sym(tin)}`;
 }
 
+/**
+ * Tries to fill an order (tryFill). Standby: any result but "grace" (fillable, still within it) and "busy" (due, but
+ * the network did not take the transaction) ends the order's grace clock: it filled, closed or cannot fill now.
+ */
 async function tryOrder(vault, o, ctx = { net: 0 }) {
+  const res = await tryFill(vault, o, ctx);
+  if (STANDBY && res !== "grace" && res !== "busy") graceClock.drop(`${vault}:${o.id}`);
+  return res;
+}
+
+async function tryFill(vault, o, ctx) {
   const pc = await pair(vault);
   const tin = pc.v7 ? String(o.sell) : pc.tin;
   const tout = pc.v7 ? String(o.buy) : pc.tout;
@@ -3180,6 +3311,8 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
   if (sch && part < minFillFor(tin)) return waiting(vault, o, tag, remaining, tin, "scheduled order: one part is below the smallest fill the keeper sends");
   const sizes = sch ? [part] : candidates(remaining, minFill > minFillFor(tin) ? minFill : minFillFor(tin), minFill);
   const smallest = sizes[sizes.length - 1];
+  // Standby: a fill goes out only once the order has stayed fillable, unchanged, for the grace (standbyHold).
+  const hold = STANDBY ? standbyHold(key, `${o.amount_in}/${o.filled_in}/${sch ? sch.next : ""}`) : null;
 
   // Local price check first: no network call for an order whose limit is clearly not met (see "local price check").
   const lk = `${tin}|${tout}`;
@@ -3304,8 +3437,9 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
         continue;
       }
       const fvArgs = [new Address(kp.publicKey()).toScVal(), u32(o.id), i128(fill), addrVal(FILLER), alt.route];
-      const ra = await write(vault, "fill_via", fvArgs, true);
+      const ra = await write(vault, "fill_via", fvArgs, true, { hold });
       cashSettle(ticket, ra);
+      if (ra.held) return graceWaiting(vault, o, tag, remaining, tin, ra.wait);
       if (ra.ok) {
         dirty.add(vault);
         if (sch) schedules.delete(key);
@@ -3323,6 +3457,7 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
             (left > 0n ? `\nLeft: ${fmt(left)} ${sym(tin)}` : "\nThe order is completely filled.") +
             `\nhttps://stellar.expert/explorer/testnet/tx/${ra.hash}`,
         );
+        if (STANDBY) await standbyFilled(key, tag, ra);
         return "filled";
       }
       if (ra.feeCap || ra.budget) return waiting(vault, o, tag, remaining, tin, ra.error);
@@ -3337,6 +3472,9 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
           if (cash) cashBudget.exhaust(cash.key);
           return cashWaiting(vault, o, tag, remaining, tin, cash, pc.pool);
         }
+        // Another keeper filled the order first (the same ledger): not the order's fault either, no pause, no rest.
+        const lost = await raceLost(vault, "fill_via", fvArgs, [[vault, o]]);
+        if (lost) return raceSeen(vault, key, tag, ra, lost);
         // The fee is paid already: no second transaction through the built-in route in the same round.
         await onchainFail(key, tag, ra);
         const rounds = restKey(key);
@@ -3409,9 +3547,10 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
       cashReplan(plan, i, cash, cashRule);
       continue;
     }
-    const single = () => write(vault, "execute", execArgs(fill, via), true);
+    const single = () => write(vault, "execute", execArgs(fill, via), true, { hold });
     const r = pc.v8 ? await fillOrder(vault, o.id, fill, via, single) : await single();
     cashSettle(ticket, r);
+    if (r.held) return graceWaiting(vault, o, tag, remaining, tin, r.wait); // standby: nothing was sent
     dirty.add(vault); // whatever happened, read this vault's orders again on the next scan
     if (sch) schedules.delete(key); // the schedule moves when a part fills: read it again
     if (r.ok) {
@@ -3431,6 +3570,7 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
           (left > 0n ? `\nLeft: ${fmt(left)} ${sym(tin)}` : "\nThe order is completely filled.") +
           `\nhttps://stellar.expert/explorer/testnet/tx/${r.hash}`,
       );
+      if (STANDBY) await standbyFilled(key, tag, r);
       return "filled";
     }
     // Above the per-transaction fee cap or out of fee budget: nothing was sent, the order just waits.
@@ -3459,6 +3599,9 @@ async function tryOrder(vault, o, ctx = { net: 0 }) {
         if (cash) cashBudget.exhaust(cash.key);
         return cashWaiting(vault, o, tag, remaining, tin, cash, pc.pool);
       }
+      // Another keeper filled the order first (the same ledger): not the order's fault either, no pause, no rest.
+      const lost = await raceLost(vault, "execute", execArgs(fill, via), [[vault, o]]);
+      if (lost) return raceSeen(vault, key, tag, r, lost);
       // The transaction got on chain and failed there (fee paid): counted towards the long pause and rested.
       await onchainFail(key, tag, r);
       const rounds = restKey(key);
@@ -3549,7 +3692,14 @@ function crossAmounts(a, b, p) {
   return null;
 }
 
+/** Tries to cross two orders (crossNow). Standby: as in tryOrder, any result but "grace" and "busy" ends the pair's grace clock. */
 async function tryCross(a, b, budget = null) {
+  const res = await crossNow(a, b, budget);
+  if (STANDBY && res !== "grace" && res !== "busy") graceClock.drop(crossKey(a, b));
+  return res;
+}
+
+async function crossNow(a, b, budget) {
   const lo = (SCALE * SCALE + b.limit - 1n) / b.limit; // the least X per Y that b accepts
   const hi = a.limit; // the most X per Y that a pays
   if (lo > hi) return "no";
@@ -3613,7 +3763,10 @@ async function tryCross(a, b, budget = null) {
     u32(b.o.id),
     i128(amt.y),
   ];
-  const r = await write(a.vault, "cross", args, true);
+  // Standby: the pair goes only once it has been able to, with both orders unchanged, for the grace (standbyHold).
+  const hold = STANDBY ? standbyHold(crossKey(a, b), `${a.o.amount_in}/${a.o.filled_in}|${b.o.amount_in}/${b.o.filled_in}`) : null;
+  const r = await write(a.vault, "cross", args, true, { hold });
+  if (r.held) return crossGraceWaiting(tag, r.wait); // nothing was sent
   dirty.add(a.vault); // whatever happened, read both vaults' orders again on the next scan
   dirty.add(b.vault);
   if (r.ok) {
@@ -3633,6 +3786,7 @@ async function tryCross(a, b, budget = null) {
       `Two orders filled each other, no pool: ${tag}\n${fmt(amt.x)} ${sym(a.tin)} <-> ${fmt(amt.y)} ${sym(a.tout)}` +
         `\nhttps://stellar.expert/explorer/testnet/tx/${r.hash}`,
     );
+    if (STANDBY) await standbyFilled(crossKey(a, b), `cross ${tag}`, r);
     return "crossed";
   }
   if (r.feeCap || r.budget) return "busy"; // nothing was sent; said once by the budget notice / tried next ledger
@@ -3650,6 +3804,14 @@ async function tryCross(a, b, budget = null) {
       log(`cross ${tag}: a Blend pool has no cash for one side's withdrawal (${errText(r)}); the orders wait for cash in the pool pass`);
     }
     return "no";
+  }
+  if (r.onchain) {
+    // Another keeper filled one of the two orders first (the same ledger): not the pair's fault, no pause, no rest.
+    const lost = await raceLost(a.vault, "cross", args, [[a.vault, a.o], [b.vault, b.o]]);
+    if (lost) {
+      raceSeen(null, crossKey(a, b), `cross ${tag}`, r, lost);
+      return "no";
+    }
   }
   const k = `x:${a.key}|${b.key}`;
   if (r.onchain) {
@@ -4096,7 +4258,7 @@ async function scan() {
         const res = await fillTraceCtx.run(timer, () => tryOrder(v, o, ctx));
         if (res === "filled") noteFillTiming(timer);
         if (res === "filled") filled++;
-        if (res === "filled" || res === "error" || res === "busy") tries++; // only real transaction attempts are counted
+        if (res === "filled" || res === "error" || res === "busy" || res === "raced") tries++; // only real transaction attempts are counted
       } catch (e) {
         stats.failures++;
         stats.lastError = e.message;
@@ -4144,6 +4306,14 @@ async function scan() {
 
 let lastScanInfo = null; // the last scan that completed
 let failedScansInRow = 0;
+/** A grace clock's key as status.json shows it: "CABC..WXYZ #3", or "cross CABC..WXYZ #3 x CDEF..STUV #1". */
+function graceLabel(k) {
+  const one = (x) => {
+    const i = x.lastIndexOf(":");
+    return `${short(x.slice(0, i))} #${x.slice(i + 1)}`;
+  };
+  return k.startsWith("x:") ? `cross ${k.slice(2).split("|").map(one).join(" x ")}` : one(k);
+}
 /**
  * status.json, written after every scan attempt, failed ones too: `heartbeat` is the time of that write, so an
  * outside check (keeper/monitor/) can tell a stuck or dead keeper from a quiet one. `last_scan` is the last scan
@@ -4161,6 +4331,12 @@ function writeStatus() {
         {
           heartbeat: new Date(now).toISOString(),
           pid: process.pid,
+          // "primary", or "standby" (KEEPER_ROLE=standby: fills only what the primary keeper leaves fillable for the
+          // grace). standby_fills: the fills it made (each one means the primary was late or down); grace_waiting: the
+          // orders and crossing pairs fillable now and still within their grace.
+          role: ROLE.role,
+          standby_fills: STANDBY ? standbyFills : "off",
+          grace_waiting: STANDBY ? graceClock.summary(currentLedger(), graceLabel) : "off",
           last_scan: s.at || null,
           failed_scans_in_row: failedScansInRow,
           vaults: s.vaults ?? null,
@@ -4169,6 +4345,8 @@ function writeStatus() {
           total_fills: stats.fills,
           total_failures: stats.failures,
           onchain_failures: stats.onchainFailures,
+          // of those: fills another keeper got in first (the same order in the same ledger); not counted towards a pause
+          races_lost: stats.racesLost,
           paused_orders: failGuard.pausedCount(now),
           total_fees_xlm: fmt(stats.feesStroop),
           failed_fees_xlm: fmt(stats.failedFeesStroop),
@@ -4299,6 +4477,42 @@ async function venueCheck() {
   }
 }
 
+/**
+ * `--once` as a standby (e.g. a scheduled job): the first scan sends nothing and notes what can fill now. After the
+ * grace a second scan sends what is still fillable and unchanged (the primary keeper had its turn in between).
+ * What first became fillable in the second scan waits for the next run.
+ */
+async function standbyOnce() {
+  const first = await scan();
+  const noted = graceClock.size;
+  log(
+    `standby --once, scan 1: ${first.vaults.length} vaults, ${first.open} open orders; ${noted} order(s) or pair(s) fillable now, within the grace ` +
+      `(nothing sent)${first.filled ? `; ${first.filled} filled at once (grace ${GRACE_LEDGERS})` : ""}`,
+  );
+  if (noted === 0) return;
+  const due = graceClock.latestSince() + GRACE_LEDGERS;
+  const seq = await waitForLedger(due, (GRACE_LEDGERS + 6) * LEDGER_MS * 3);
+  if (seq < due) {
+    log(`standby --once: ledger ${due} was not seen in time (last seen ${seq || "none"}); nothing sent`);
+    return;
+  }
+  const second = await scan();
+  log(`standby --once, scan 2 (ledger ${seq}): ${second.filled} fill(s); ${graceClock.size} order(s) or pair(s) within the grace, left for the next run`);
+}
+
+/** Waits until the network reaches ledger `target`, asking the RPC about once a ledger. The last ledger seen. */
+async function waitForLedger(target, maxMs) {
+  const end = Date.now() + maxMs;
+  let seq = 0;
+  for (;;) {
+    try {
+      seq = Math.max(seq, await latestLedger(0));
+    } catch {}
+    if (seq >= target || Date.now() >= end) return seq;
+    await sleep(Math.max(250, Math.min(LEDGER_MS, end - Date.now())));
+  }
+}
+
 async function main() {
   if (VENUE_CHECK) {
     await venueCheck();
@@ -4314,6 +4528,14 @@ async function main() {
   }
   process.on("exit", lock.release); // also on Ctrl+C / SIGTERM / fatal errors (they all end in process.exit)
   log(`keeper started: ${kp.publicKey()} factories=${FACTORIES.map(short).join(",")} rpc=${RPC_URLS.join(" | ")}`);
+  if (STANDBY) {
+    log(
+      `role: STANDBY for the primary keeper ${PRIMARY_KEEPER}: an order or crossing pair is filled only after it has stayed fillable, ` +
+        `unchanged, for ${GRACE_LEDGERS} ledgers (about ${Math.round((GRACE_LEDGERS * LEDGER_MS) / 1000)} s); fills go out one by one` +
+        `${cfg.BATCH ? " (BATCH is not used)" : ""}; TTL upkeep is left to the primary${args.includes("--ttl") ? " (--ttl is ignored)" : ""}`,
+    );
+  }
+  if (ROLE.warn) log(`WARNING ${ROLE.warn}`);
   log(
     BAND_ON
       ? `price band: pools that pay an order more than ${pct(VENUE_MAX_DEVIATION_BPS)} less, or more than ${pct(VENUE_FAVOR_MAX_BPS)} more, than the oracle ${short(PRICE_ORACLE)} are not used (fill_via, execute, board); crosses stay within ${pct(VENUE_MAX_DEVIATION_BPS)} either way; ` +
@@ -4351,6 +4573,11 @@ async function main() {
   if (!TG_TOKEN || !TG_CHAT) {
     log("WARNING Telegram is not set (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID): no alerts will be sent. Watch status.json (heartbeat) from outside.");
   }
+  if (ONCE && STANDBY) {
+    await standbyOnce();
+    writeStatus();
+    return;
+  }
   if (ONCE) {
     let last;
     for (let round = 1; round <= 4; round++) {
@@ -4364,7 +4591,7 @@ async function main() {
   }
   if (LEDGER_STREAM && SCAN_MODE === "ledger") ledgerStreamLoop(); // runs for good in the background
   if (LEDGER_STREAM && SCAN_MODE === "ledger" && LEDGER_RACE !== "off") ledgerPollLoop(); // the RPC side of the race
-  if (!DO_TTL) {
+  if (!DO_TTL && !STANDBY) {
     log("WARNING TTL upkeep is OFF (started without --ttl): quiet vaults and orders are not extended and can be archived. Start with: node keeper.js --ttl");
   }
   await ensureFeeTrustline();
@@ -4381,7 +4608,8 @@ async function main() {
   let saidResetAt = Date.now();
   await notify(
     `Started. ${FACTORIES.length > 1 ? "Several factories" : "One factory"}, ` +
-      (SCAN_MODE === "ledger" ? "scanning on every new ledger (~5 s)." : `scanning every ${INTERVAL_SEC} s.`),
+      (SCAN_MODE === "ledger" ? "scanning on every new ledger (~5 s)." : `scanning every ${INTERVAL_SEC} s.`) +
+      (STANDBY ? ` Standby for the primary keeper ${short(PRIMARY_KEEPER)}: it fills only what stays fillable for ${GRACE_LEDGERS} ledgers.` : ""),
   );
   startWatchdog();
   startAlive();
@@ -4792,7 +5020,7 @@ async function stop(sig) {
   if (stopping) return;
   stopping = true;
   log(`keeper stopped (${sig})`);
-  await notify(`Stopped (${sig}). Orders are not filled until it starts again.`);
+  await notify(`Stopped (${sig}). ${STANDBY ? "The primary keeper has no standby until it starts again." : "Orders are not filled until it starts again."}`);
   process.exit(0);
 }
 process.on("SIGINT", () => stop("Ctrl+C"));
