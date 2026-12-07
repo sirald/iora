@@ -33,7 +33,7 @@ flowchart LR
 | Blend oracle adapter | `contracts/blend-oracle` | No | Testnet support for Iora's Blend pool |
 | USDC exchange | `contracts/usdc-exchange` | Testnet USDC float | Testnet only |
 | Keeper | closed source | Only XLM for network fees | Operated by the project; anyone can run their own |
-| Website and app | closed source, https://iorafi.com | No | Builds transactions; the owner's wallet signs them |
+| Website and app | `web/`, https://iorafi.com | No | Builds transactions; the owner's wallet signs them |
 
 ## The life of an order
 

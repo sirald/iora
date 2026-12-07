@@ -76,7 +76,7 @@ The app has **Markets**, **Trade** (limit, market, scaled and DCA orders, buy an
 
 ## What is in this repository
 
-This repository holds Iora's Soroban smart contracts. The keeper, the bots, the website and the app are closed source.
+This repository holds Iora's Soroban smart contracts and the website and app. The keeper and the bots are closed source.
 
 | Path | What it is |
 |---|---|
@@ -88,6 +88,7 @@ This repository holds Iora's Soroban smart contracts. The keeper, the bots, the 
 | `contracts/blend-oracle` | A SEP-40 price feed for Iora's testnet Blend pool, backed by the Reflector oracle |
 | `contracts/batch` | Experimental: several `execute` fills in one transaction. Not used in production |
 | `contracts/order-vault`, `contracts/vault-factory` | Earlier two-vault design. Still deployed on testnet; not used for new vaults |
+| `web/` | The website and app at iorafi.com (Vite) and its serverless functions; see [web/README.md](web/README.md) |
 | `scripts/test.sh` | Builds every contract and runs the contract tests |
 | `docs/` | User guides, protocol pages, threat model, deployments, changelog, failure modes, incident response ([index](docs/README.md)) |
 | `.github/workflows/` | CI (build and tests on every change) and release (wasm with sha-256 and build attestation, from version tags) |

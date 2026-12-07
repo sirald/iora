@@ -108,3 +108,4 @@ rules (see [DEPLOYMENTS.md](DEPLOYMENTS.md)).
 ### 7 December 2026
 
 - Docs (`docs/`), CI on every change, release workflow with build provenance attestations, pinned toolchain.
+- The website and app (`web/`) joined this repository with their history.

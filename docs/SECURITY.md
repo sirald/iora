@@ -9,8 +9,8 @@ Please report privately to **hello@iorafi.com** with the subject "Security", not
 contract, the function, what you expected and what happened; a failing test or a testnet transaction hash helps most.
 We will answer, fix and credit you (if you want) before anything is made public.
 
-In scope: everything in `contracts/`. The keeper, the website and the app are closed source, but a way to make them
-move funds they should not, or show a wrong address to sign, is in scope too.
+In scope: everything in `contracts/` and `web/` (the website, the app and its serverless functions). The keeper is
+closed source, but a way to make it move funds it should not is in scope too.
 
 ## Threat model
 
