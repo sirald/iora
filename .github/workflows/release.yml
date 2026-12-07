@@ -1,0 +1,85 @@
+name: Release
+
+# A version tag (v*) builds every contract on GitHub's runners from that tag, runs the tests, and publishes the wasm
+# files as a GitHub release with:
+#   - their sha-256 (wasm/BUILD-MANIFEST.txt and the release notes),
+#   - a signed build provenance attestation for each file (actions/attest-build-provenance), which ties the file to
+#     this repository, the tag, the commit and this workflow run,
+#   - for each hash, whether it is the hash docs/DEPLOYMENTS.md lists as running on testnet.
+# Anyone can then check a file with:  gh attestation verify <file>.wasm --repo <owner>/<repo>
+#
+# No build cache is used here: what is released is built from scratch. Actions are pinned to commits.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  STELLAR_CLI_VERSION: 30.0.1
+  STELLAR_CLI_SHA256: 48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f
+  CARGO_TARGET_DIR: target
+
+jobs:
+  release:
+    name: Build, test, attest and release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write      # create the release
+      id-token: write      # sign the attestation
+      attestations: write  # store the attestation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+
+      - name: Install the Stellar CLI (checksum verified)
+        run: |
+          f="stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$f" "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/$f"
+          echo "${STELLAR_CLI_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar xzf "$RUNNER_TEMP/$f" -C "$HOME/.local/bin" stellar
+
+      - name: Build and test
+        run: bash scripts/test.sh
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'wasm/*.wasm'
+
+      - name: Release notes
+        run: |
+          {
+            echo "Iora contracts built from \`${GITHUB_REF_NAME}\` (\`${GITHUB_SHA}\`) by this repository's release workflow."
+            echo
+            echo "Testnet only. Not audited. Each file carries a build provenance attestation:"
+            echo "\`gh attestation verify <file>.wasm --repo ${GITHUB_REPOSITORY}\`"
+            echo
+            echo "| File | sha-256 | On testnet (docs/DEPLOYMENTS.md) |"
+            echo "|---|---|---|"
+            for w in wasm/*.wasm; do
+              h=$(sha256sum "$w" | cut -d' ' -f1)
+              if grep -q "$h" docs/DEPLOYMENTS.md; then on="listed"; else on="not listed"; fi
+              echo "| \`$(basename "$w")\` | \`$h\` | $on |"
+            done
+            echo
+            echo '```'
+            cat wasm/BUILD-MANIFEST.txt
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" wasm/*.wasm wasm/BUILD-MANIFEST.txt \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

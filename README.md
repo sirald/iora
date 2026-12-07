@@ -2,14 +2,19 @@
 
 **Interest On Resting Assets: limit orders that earn while they wait, on Stellar.**
 
+[![CI](https://github.com/sirald/iora/actions/workflows/ci.yml/badge.svg)](https://github.com/sirald/iora/actions/workflows/ci.yml)
+![Network: Stellar testnet](https://img.shields.io/badge/network-Stellar%20testnet-blue)
+![Audit: none yet](https://img.shields.io/badge/audit-none%20yet-orange)
+
+**[Live app (testnet)](https://iorafi.com/app.html)** · [Website](https://iorafi.com) · [Docs](https://iorafi.com/docs.html) ·
+[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Deployments](docs/DEPLOYMENTS.md) ·
+[Failure modes](docs/FAILURE-MODES.md) · [Incident response](docs/INCIDENT-RESPONSE.md)
+
 Iora is a non-custodial limit order app on Stellar (Soroban). You place a limit order as you would on an exchange. Until
 the order fills, the funds behind it are supplied to a [Blend](https://blend.capital) lending pool and earn interest.
 When the price reaches your limit, your vault withdraws from Blend, swaps and keeps the result, all in one atomic
 transaction. Iora's keeper compares the routes it knows and takes the one that returns the most; the contract itself
 guarantees only your limit.
-
-- App (testnet): **https://iorafi.com/app.html**
-- Website and docs: https://iorafi.com · https://iorafi.com/docs.html
 
 > **Status:** testnet beta, invite-only. The contracts have not been independently audited. Do not use real funds.
 
@@ -78,8 +83,15 @@ This repository holds Iora's Soroban smart contracts. The keeper, the bots, the 
 | `contracts/batch` | Experimental: several `execute` fills in one transaction. Not used in production |
 | `contracts/order-vault`, `contracts/vault-factory` | Earlier two-vault design. Still deployed on testnet; not used for new vaults |
 | `scripts/test.sh` | Builds every contract and runs the contract tests |
+| `docs/` | Architecture, threat model, deployments, failure modes, incident response |
+| `.github/workflows/` | CI (build and tests on every change) and release (wasm with sha-256 and build attestation, from version tags) |
+| `rust-toolchain.toml` | The compiler version the deployed wasm was built with |
 
 ## Testnet deployment
+
+The wasm running on chain matches a build of this repository for the vault, factory, mover and the testnet helpers;
+[docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md) lists every hash, the one exception (the filler) and how to check it
+yourself.
 
 | Contract | Address |
 |---|---|
@@ -123,9 +135,9 @@ The factory's pool, router, vault code hash and fee caps are fixed at deployment
 | `take(payer, id, fill_amount, pay_amount, executor)` → amount_out | anyone (payer signs) | `payer` pays `pay_amount` of the bought token into the vault and receives `fill_amount` of the sold token |
 | `execute(executor, id, fill_amount, via)` → amount_out | anyone | Fills through the vault's built-in route. `via` is empty for the direct pair, or one allowed token to route through. The order's price impact limit is checked on this route |
 | `claim_rewards(reserve_token_ids)` → amount | owner | Sends Blend's BLND rewards to the owner's wallet |
-| `forget(token)` | owner | Takes a token the vault no longer holds off its list, freeing one of its 12 places |
+| `forget(token)` | owner | Takes a token the vault no longer holds, and no open order buys, off its list, freeing one of its 12 places |
 | `positions()`, `position(token)`, `tokens()` | read | Per token: balance (Blend share plus idle), idle part, reserved, free, principal, and whether it earns on Blend |
-| `balance`, `free_balance`, `orderable_balance`, `reserved`, `deposited`, `stats` (each takes `token`); `get_order`, `get_schedule`, `get_follow_up`, `order_count`, `get_config`, `version` | read | |
+| `balance`, `free_balance`, `orderable_balance`, `reserved`, `deposited`, `stats` (each takes `token`); `awaited` (each takes `token`); `get_order`, `get_schedule`, `get_follow_up`, `order_count`, `get_config`, `version` | read | |
 
 In every fill function `executor` is the address that receives the fill fee.
 
@@ -212,6 +224,7 @@ whatever route it is handed.
 | 30 | `SelfFill` | `take`, `cross`, `fill_via`: a vault cannot pay or fill itself |
 | 31 | `TooEarly` | Scheduled order: the next part is not due yet |
 | 33 | `InvalidSchedule` | Scheduled order: the interval is outside 60 seconds to 28 days |
+| 34 | `TokenAwaited` | `forget`: an open order still buys the token |
 
 ## Invariants
 
@@ -251,7 +264,8 @@ Contract tests use mock Blend, router, oracle and venue contracts with real auth
 
 | Question | Result |
 |---|---|
-| Contract tests (24 November 2026) | Vault 33 of 33, factory 10 of 10, filler 6 of 6, batch 2 of 2; the earlier design's 69 tests still pass (mock pool, router, oracle and venues) |
+| Contract tests (7 December 2026) | Vault 41 of 41, factory 10 of 10, filler 6 of 6, mover 19 of 19, oracle adapter 7 of 7, USDC exchange 4 of 4, batch 2 of 2; the earlier design's 69 tests still pass (mock pool, router, oracle and venues). CI runs them on every change |
+| Does the code on chain match this repository? | Yes for the vault, factory, mover, oracle adapter and USDC exchange (same sha-256); not yet for the filler ([docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md)) |
 | Do the Blend withdrawal, the swap and the re-supply fit in one transaction? | Yes, on testnet with the real pool |
 | Fills on testnet | Limit orders, scheduled orders, two orders crossed against each other and fills routed through the filler have all gone through in live transactions |
 | A route the vault did not ask for, or one that returns too little | Rejected; a route step can only do what was listed for it (filler tests) |
@@ -277,6 +291,7 @@ and more than one independent keeper.
 
 This is unaudited software running on testnet. If you find a vulnerability, please report it privately to
 hello@iorafi.com with the subject "Security" instead of opening a public issue, and give us time to fix it.
+The threat model, with the tests behind each claim, is in [docs/SECURITY.md](docs/SECURITY.md).
 
 The most important known limitation: whoever fills an order can capture the price improvement between the market and
 the owner's limit, beyond the capped fee, by choosing the route or by moving a pool inside the same transaction. The

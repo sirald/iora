@@ -1,0 +1,6 @@
+# The compiler the deployed wasm was built with. Pinned so a build of this repository gives the same bytes, and the
+# same sha-256, as the contracts on chain (see docs/DEPLOYMENTS.md).
+[toolchain]
+channel = "1.99.1"
+targets = ["wasm32v1-none"]
+profile = "minimal"

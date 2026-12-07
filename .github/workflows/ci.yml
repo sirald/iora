@@ -1,0 +1,65 @@
+name: CI
+
+# Builds every contract with the pinned toolchain and Stellar CLI, then runs the contract tests (scripts/test.sh,
+# the same script used locally). The wasm hashes of the build are written to the run summary, so a change that alters
+# the bytes of a deployed contract is visible on every pull request.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  STELLAR_CLI_VERSION: 30.0.1
+  # sha-256 of stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz, from the stellar/stellar-cli release
+  STELLAR_CLI_SHA256: 48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f
+  CARGO_TARGET_DIR: target
+
+jobs:
+  contracts:
+    name: Contracts (build + tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+
+      - name: Install the Stellar CLI (checksum verified)
+        run: |
+          f="stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$f" "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/$f"
+          echo "${STELLAR_CLI_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar xzf "$RUNNER_TEMP/$f" -C "$HOME/.local/bin" stellar
+          "$HOME/.local/bin/stellar" --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build and test
+        run: bash scripts/test.sh
+
+      - name: Wasm hashes
+        if: always()
+        run: |
+          {
+            echo '### Build'
+            echo '```'
+            cat wasm/BUILD-MANIFEST.txt 2> /dev/null || echo "no manifest: the build failed"
+            echo '```'
+            echo '### Tests'
+            echo '```'
+            grep -E 'test result|FAILED|DONE' test-result.txt 2> /dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
