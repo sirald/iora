@@ -1,0 +1,513 @@
+/* Iora landing: page CSS. What sits inside a visual and the kit lacks, one --p-h per card group, the theme
+   button, and the screen counts of the sections that change with the width. Everything else is the kit's
+   (assets/system.css, ui/cards.css, layout/layout.css). */
+
+/* ---------------------------------------------------------------- the page's measure
+   The owner's call: the content fills the window (the kit stops at 1280px). It runs from gutter to gutter up to
+   1600px; only a very wide screen keeps margins beside it. */
+:root { --container: 1600px; }
+/* the lit ground behind UI (the hero landscape, the rules panel, the "after you join" card): Iora's blue instead of the kit's sand */
+:root { --ground-bg: #a9c0f0; --ground-surface: #cfdcf8; --ground-ink: #0b1530; --ground-muted: #33415f; --ground-accent: #1f4fd1; }
+
+/* ---------------------------------------------------------------- card groups: one panel height each */
+#how .panel { --p-h: 336px; }
+#rules .panel { --p-h: 336px; }
+
+/* ---------------------------------------------------------------- the theme button (the client's two grades) */
+.nav__theme {
+  display: inline-grid; place-items: center; flex: none; width: var(--btn-h); height: var(--btn-h); padding: 0;
+  border: 1px solid var(--line-strong); border-radius: var(--r-btn); background: transparent; color: var(--ink); cursor: pointer;
+}
+.nav__theme svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.nav__theme-sun { display: none; }
+:root[data-tone="dark"] .nav__theme-sun { display: block; }
+:root[data-tone="dark"] .nav__theme-moon { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .nav__theme:hover { background: color-mix(in oklab, var(--bg) 94%, var(--ink)); border-color: color-mix(in oklab, var(--ink) 35%, transparent); }
+}
+@media (max-width: 1023px) { .nav.is-open .nav__actions .nav__theme { order: 3; justify-self: center; } }
+
+/* ---------------------------------------------------------------- drawn windows outside a card's .stage
+   white on the light grade, one step lighter than the card on the evening grade (the rule cards.css gives a .stage) */
+.hero__window > .hw, .app.ui, .frame.ui-calc {
+  --fx-bg: oklch(from var(--card) clamp(calc(l + 0.05), calc((l - 0.5) * 1000), 1) calc(c * 0.5) h);
+  --fx-surface: var(--card); --fx-ink: var(--ink); --fx-muted: var(--muted);
+  --fx-accent: var(--accent); --fx-accent-ink: var(--accent-ink);
+  --ui-font: var(--font-text); --ui-mono: var(--font-mono); --ui-radius: 12px;
+}
+/* the lit ground behind UI where a panel is not a card's own (.panel takes it from cards.css) */
+#rules .panel__screen, .beta__next {
+  --calm-k: 0%;
+  background-color: var(--ground-bg);
+  background-image:
+    radial-gradient(70% 90% at 12% 0%, color-mix(in oklab, var(--ground-surface) 92%, white), transparent 70%),
+    radial-gradient(60% 80% at 100% 100%, color-mix(in oklab, var(--ground-accent) 34%, var(--ground-bg)), transparent 72%),
+    radial-gradient(50% 60% at 85% 10%, color-mix(in oklab, var(--ground-surface) 60%, transparent), transparent 70%);
+}
+
+/* ---------------------------------------------------------------- hero: the order window
+   its story (the order, the interest, the price, the fill) stands in the window's top 240px, above the frame's fade;
+   the order list beside it is context */
+.hw { overflow: hidden; }
+.hw__body { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: 420px; }
+.hw__list { display: grid; align-content: start; gap: 2px; padding: 8px; border-right: 1px solid var(--u-line); }
+.hw__row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 1px 10px; padding: 8px; border-radius: 8px; font-size: 13px; line-height: 18px; }
+.hw__row .ui-avatar { grid-row: 1 / span 2; }
+.hw__row b { font-weight: 500; white-space: nowrap; }
+.hw__st { color: var(--u-muted); }
+.hw__sub { grid-column: 2 / -1; color: var(--u-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hw__row.is-on { background: var(--u-fill-2); }
+.hw__story { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 14px 16px; }
+.hw__step {
+  display: grid; grid-template-columns: 24px auto minmax(0, 1fr) auto; align-items: center; gap: 0 10px;
+  height: 40px; padding: 0 12px 0 8px; border-radius: 8px; background: var(--u-fill); box-shadow: inset 0 0 0 1px var(--u-line);
+  font-size: 13px; line-height: 20px;
+}
+.hw__ico { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--u-bg); box-shadow: inset 0 0 0 1px var(--u-line-2); color: var(--u-muted); }
+.hw__ico svg { width: 14px; height: 14px; }
+.hw__step b { font-weight: 500; white-space: nowrap; }
+.hw__note { color: var(--u-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hw__val { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hw__val--up { color: var(--u-accent-text); }
+.hw__step--done .hw__ico { background: var(--u-ink); color: var(--u-bg); box-shadow: none; }
+.hw__acts { display: flex; gap: 6px; }
+@media (max-width: 899px) { .hw__body { grid-template-columns: 200px minmax(0, 1fr); } }
+@media (max-width: 767px) { .hw__body { grid-template-columns: minmax(0, 1fr); } .hw__list { display: none; } }
+@media (max-width: 639px) {
+  .hero .pill .muted { display: none; }
+  .hw__net { display: none; }
+  .hw__story { gap: 4px; padding: 10px; }
+  .hw__step { grid-template-columns: 24px minmax(0, 1fr) auto; height: 36px; padding: 0 10px 0 6px; }
+  .hw__step .hw__note, .hw__acts { display: none; }
+  .hw__step--done { grid-template-columns: 24px auto minmax(0, 1fr); }
+  .hw__step--done .hw__note { display: block; text-align: right; color: var(--u-ink); }
+}
+
+/* ---------------------------------------------------------------- the product window (app-frame): one frame, two panes */
+.app.ui { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: var(--s-7); background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); overflow: hidden; }
+.app > .app__pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); }
+.app > .app__pane > .ui-panel, .app .ui-order > .ui-panel { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+.app > .app__pane::after { content: ""; position: absolute; inset: auto 0 0 0; height: 64px; background: linear-gradient(transparent, var(--u-bg)); pointer-events: none; }
+@media (min-width: 1024px) and (max-width: 1279px) { .app.ui { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); } }
+@media (max-width: 1023px) {
+  .app.ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 520px; }
+  .app > .app__pane--list { max-height: 252px; }
+  .app > .app__pane--list::after { display: none; }
+  .app .ui-win__side { display: none; }
+  .app .ui-win__body { grid-template-columns: minmax(0, 1fr); }
+  .app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+}
+@media (max-width: 639px) {
+  .app .ui-stat__num { font-size: 26px; line-height: 32px; }
+  .app.ui { grid-template-rows: minmax(0, 1fr); min-height: 400px; }
+  .app > .app__pane--list { display: none; }
+  .app > .app__pane + .app__pane { border-top: 0; }
+}
+/* the open order: the client's own screen, drawn with the kit's tokens */
+.ord__head { height: 52px; gap: 10px; padding: 0 16px; }
+.ord__id { margin-right: 4px; }
+.ord__facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--u-line); }
+.ord__facts > div { display: grid; gap: 2px; min-width: 0; padding: 14px 16px; }
+.ord__facts > div + div { border-left: 1px solid var(--u-line); }
+.ord__facts span { color: var(--u-muted); }
+.ord__facts b { font-size: 15px; font-weight: 500; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ord__facts em { font-style: normal; color: var(--u-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app .ui-stat__head { padding-top: 14px; }
+.app .ui-stat__svg { height: 104px; }
+.ord--log { border-top: 1px solid var(--u-line); }
+.ord__row { display: grid; grid-template-columns: 6px 148px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; height: 44px; padding: 0 16px; }
+.ord__row + .ord__row { box-shadow: inset 0 1px 0 var(--u-line); }
+.ord__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--u-fill-3); }
+.ord__row b { font-weight: 500; white-space: nowrap; }
+.ord__row span:not(.ord__dot) { color: var(--u-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ord__row time { color: var(--u-soft); }
+@media (max-width: 899px) {
+  .ord__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ord__facts > div:nth-child(3) { border-left: 0; }
+  .ord__facts > div:nth-child(n+3) { border-top: 1px solid var(--u-line); }
+  .ord__id { display: none; }
+  .ord__row { grid-template-columns: 6px 120px minmax(0, 1fr) auto; }
+}
+@media (max-width: 479px) { .ord__head .ui-btn { display: none; } .ord__row { grid-template-columns: 6px minmax(0, 1fr) auto; } .ord__row span:not(.ord__dot) { display: none; } }
+
+/* ---------------------------------------------------------------- Steps: one screen from 1280 (three cards in a row),
+   two screens below it (two cards, then the third with the order types), as the kit's .g2 lays them */
+.how__types {
+  display: grid; grid-template-columns: repeat(8, auto); justify-content: space-between; gap: var(--s-3) var(--s-5);
+  margin: var(--s-5) 0 0; padding: 0; list-style: none;
+  font: 500 var(--t-lead)/1.2 var(--font-display); letter-spacing: -0.01em; color: var(--muted);
+}
+@media (min-width: 1280px) {
+  #how.g2 { --h: 1; }
+  #how.g2 > .wrap { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto auto minmax(0, 1fr); column-gap: var(--gutter); row-gap: 0; }
+  #how .group, #how .group > .grid { display: contents; }
+  #how .section-head, #how .how__types, #how .how__note { grid-column: 1 / -1; }
+  #how .how__types { align-self: end; }
+}
+@media (max-width: 1279px) {
+  .how__types { grid-template-columns: repeat(4, minmax(0, 1fr)); justify-content: stretch; }
+  #how .panel { --p-h: 300px; }
+}
+/* a tablet from 720: the first two cards side by side, like the 1024 row */
+@media (min-width: 720px) and (max-width: 1023px) { #how .group:first-child > .grid > .card { grid-column: auto / span 6; } }
+@media (min-width: 640px) and (max-width: 719px) { #how .panel { --p-h: 180px; } }
+/* a tablet held upright (820x1180): the three steps and their order types fit one screen */
+@media (min-width: 720px) and (max-width: 1023px) and (min-height: 1100px) {
+  #how.g2 { --h: 1; }
+  #how.g2 > .wrap { display: flex; flex-direction: column; row-gap: var(--card-gap); }
+  #how .panel { --p-h: 220px; }
+}
+@media (max-width: 639px) {
+  .how__types { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: var(--s-6); }
+  #how .group:first-child .panel { --p-h: 128px; }
+  #how .group:last-child .panel { --p-h: 240px; }
+  #how .group:last-child > .grid { flex: 1 1 auto; }
+  #how .stage { --fade-h: 32px; }
+}
+
+/* ---------------------------------------------------------------- Interest: live controls, drawn as the product's own panel */
+.frame.ui-calc { font: 400 var(--t-body)/1.55 var(--font-text); letter-spacing: 0; color: var(--ink); align-items: stretch; }
+.frame > .calc { width: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: var(--s-5); }
+.calc__sum { display: grid; gap: var(--s-4); margin: 0; padding-bottom: var(--s-6); border-bottom: 1px solid var(--line); }
+.calc__sum > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--s-2) var(--s-4); }
+.calc__sum dt { font-size: var(--t-body); }
+.calc__sum dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.calc__sum > div:not(.is-iora) dd { font: 500 var(--t-lead)/1.3 var(--font-text); letter-spacing: 0; }
+.calc__bar { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.calc__bar::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); transform-origin: left center; transform: scaleX(var(--k, 0)); transition: transform var(--dur) var(--ease); }
+.calc__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--s-1) var(--s-4); }
+.calc__row label { font-size: var(--t-small); font-weight: 500; }
+.calc__row output { font-size: var(--t-body); font-weight: 500; font-variant-numeric: tabular-nums; }
+.calc__row input[type="range"] {
+  grid-column: 1 / -1; width: 100%; height: 44px; margin: 0; padding: 0; background: none; cursor: pointer;
+  -webkit-appearance: none; appearance: none; accent-color: var(--action);
+}
+.calc__row input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line-strong); }
+.calc__row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%;
+  background: var(--action); border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-strong);
+}
+.calc__row input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line-strong); }
+.calc__row input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--action); border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+.calc__row input[type="range"]:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; border-radius: var(--r-sm); }
+@media (prefers-reduced-motion: reduce) { .calc__bar::after { transition: none; } }
+@media (max-width: 639px) { .calc__sum > div { grid-template-columns: minmax(0, 1fr); } .calc__sum { padding-bottom: var(--s-5); } }
+
+/* ---------------------------------------------------------------- Rules: a link in the head, the contract's fixed limits last */
+.rules__more { margin: 0; }
+.rules__facts { margin-top: auto; padding-top: var(--s-6); row-gap: var(--s-5); align-content: end; }
+.rules__facts .t-small { margin-top: var(--s-2); }
+.ui-checks--passed .ui-check.is-done .ui-check__label { color: var(--u-ink); }
+.ui-checks--passed .ui-check.is-done .ui-check__label::after { display: none; }
+/* 1024 to 1279: two cards and the heading in each 576px screen of 1024x768 */
+@media (min-width: 1024px) and (max-width: 1279px) { #rules .panel { --p-h: 280px; } }
+/* a tablet from 720: the four cards two by two in one screen, their panels as tall as the screen leaves */
+@media (min-width: 720px) and (max-width: 1023px) {
+  #rules.g2 { --h: 1; }
+  #rules.g2 > .wrap { display: flex; flex-direction: column; row-gap: var(--card-gap); }
+  #rules .panel { --p-h: clamp(160px, calc((100svh - 720px) / 2), 336px); }
+  .rules__facts { display: none; }
+}
+/* below 1024 the device's window shows its first rows only (the panel is short there) */
+@media (max-width: 1023px) { #rules .panel__screen .ui-win__row:nth-child(n+4) { display: none; } }
+@media (max-width: 639px) {
+  #rules-h .muted, .rules__more, .rules__facts { display: none; }
+  #rules .panel { --p-h: 140px; }
+  #rules .stage { --fade-h: 24px; }
+  #rules .panel__bar { display: none; }
+  #rules .panel__screen .at-corner { --ay-sm: 12px; }
+  #rules .panel__screen .ui-win__row:nth-child(n+3) { display: none; }
+  /* each screen's two cards share what the screen leaves: their panels grow to its foot */
+  #rules .group > .grid { flex: 1 1 auto; }
+}
+
+/* ---------------------------------------------------------------- Questions: the words left, the answers on the split line;
+   two groups, so a phone shows them as two whole screens */
+.q-text { display: grid; gap: var(--s-4); margin-bottom: var(--s-6); }
+.q-b .faq > .faq__item:first-child { padding-top: var(--s-5); }
+@media (min-width: 1024px) {
+  #questions > .wrap { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr); column-gap: var(--gutter); }
+  #questions .group { display: contents; }
+  .q-text { grid-column: 1 / span 5; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: var(--s-5); margin-bottom: 0; }
+  #questions .faq { grid-column: 7 / -1; }
+}
+@media (max-width: 639px) {
+  .q-b .faq > .faq__item:first-child { padding-top: 0; }
+  /* the second screen's three answers stand evenly down the screen, the last one's rule at its foot */
+  .q-b .faq { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: space-between; }
+}
+
+/* ---------------------------------------------------------------- Beta: what happens next, and the form */
+.frame > .form { width: 100%; }
+/* the one line under the two fields that says what happens to them */
+.form__note { grid-column: 1 / -1; margin: 0; font-size: var(--t-small, 13px); line-height: 1.5; color: var(--muted); }
+.field--check { grid-template-columns: 20px minmax(0, 1fr); align-items: start; column-gap: var(--s-3); font-weight: 400; }
+.field.field--check input { width: 20px; height: 20px; margin: 1px 0 0; padding: 0; accent-color: var(--action); }
+.field--check label { line-height: 1.5; }
+.field--check .field__error { grid-column: 1 / -1; }
+@media (max-width: 1023px) { .frame > .form { grid-template-columns: minmax(0, 1fr); } }
+/* beside the form the list stands whole on its ground at every desktop width (32px above it and below) */
+@media (min-width: 1024px) { .beta__next { min-height: 296px; } }
+/* the list's card takes the page's own ink in both themes (the lit frame hands down the ground's dark ink,
+   which vanished on the dark card) */
+.beta__next > .stage { --fx-ink: var(--p-ink); --fx-muted: var(--p-muted); }
+
+/* ---------------------------------------------------------------- stacked splits and a phone's two-screen sections */
+@media (max-width: 1023px) { #interest .grid.fill, #beta .grid.fill { gap: var(--s-7); } }
+/* where a section may grow (640 to 1279, and a wide but short screen) the split counts its own content, so a
+   screen too short for the form makes the section taller instead of laying the form over the next one */
+@media (min-width: 640px) and (max-width: 1279px), (min-width: 1280px) and (max-height: 859px) {
+  #interest > .wrap > .grid.fill, #beta > .wrap > .grid.fill { flex: 1 0 auto; }
+}
+/* a tablet: the stacked panel keeps its own height, so the form never runs out of its box */
+@media (min-width: 640px) and (max-width: 1023px) { #interest .grid.fill > .frame--fill, #beta .grid.fill > .frame--fill { flex: none; } }
+/* a tablet: the words and what happens next share the first row and take the room the form leaves,
+   so the section is still one screen */
+@media (min-width: 720px) and (max-width: 1023px) {
+  #beta .grid.fill { gap: var(--s-6); }
+  #beta .split-col { flex: 1 1 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto minmax(0, 1fr); column-gap: var(--gutter); row-gap: var(--s-5); }
+  #beta .split-col > * { grid-column: 1; }
+  #beta .split-col > .beta__next { grid-column: 2; grid-row: 1 / -1; --ratio: 0px; min-height: 244px; }
+  /* the list stands in the middle of its ground whatever height the row gets; its empty progress line is left out */
+  #beta .beta__next .at-rise { top: 50%; translate: 0 -50%; }
+  #beta .beta__next .ui-checks__bar { display: none; }
+}
+@media (max-width: 639px) {
+  /* the split's two halves are the section's two screens (.g2m) */
+  #interest > .wrap > .grid, #beta > .wrap > .grid { display: contents; }
+  .closing__line, .closing__links .footer__lede, .footer__col li:nth-child(n+3) { display: none; }
+}
+
+/* ---------------------------------------------------------------- a wide but short screen (1366x768, 1536x864)
+   a section grows with its content instead of running into the next one, as the kit lets it from 640 to 1279 */
+@media (min-width: 1280px) and (max-height: 859px) {
+  main > .section:not(.hero), footer.closing { height: auto; min-height: calc(var(--h, 1) * 100svh); display: flex; flex-direction: column; }
+  main > .section:not(.hero) > .wrap, footer.closing > .wrap { flex: 1 0 auto; height: auto; min-height: 0; }
+}
+/* a short screen (the 625px a 1366x768 laptop leaves the page): the hero is at least the first screen and grows
+   with its window, as the kit lets it on a phone, instead of laying the window over the next section */
+@media (min-width: 640px) and (max-height: 739px) {
+  main > .hero { height: auto; min-height: 100svh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; grid-auto-rows: auto; }
+  main > .hero > .wrap { height: auto; }
+}
+
+/* ---------------------------------------------------------------- sections as tall as their content
+   The owner's call: no screen-high sections. On a tall window the kit's one-screen rhythm stretched every panel
+   and left bands of empty ground between the parts. From 640px up a section now ends where its content ends;
+   the hero keeps the first screen but never grows past 860px. A phone keeps the kit's screens. */
+@media (min-width: 640px) {
+  main > .hero { max-height: 860px; }
+  main > .section:not(.hero), footer.closing { height: auto; min-height: 0; }
+  main > .section:not(.hero) > .wrap, footer.closing > .wrap { height: auto; min-height: 0; flex: none; }
+  main > .section:not(.hero) > .wrap > .fill, .group > .fill { flex: 0 0 auto; }
+  main > .section.g2:not(.hero) > .wrap { grid-template-rows: auto auto; row-gap: var(--card-gap); }
+  main > .section:not(.hero) .frame--fill, main > .section:not(.hero) .split-col { height: auto; }
+  /* the app picture and the card panels get a height of their own instead of the screen's */
+  .app.ui { height: clamp(400px, 44vw, 500px); }
+  #how .panel, #rules .panel { --p-h: 280px; flex: none; height: var(--p-h); }
+  .rules__facts { margin-top: var(--s-7); padding-top: 0; }
+}
+
+/* the one line under the order types that says what "scaled" means (a phone keeps its two screens without it) */
+.how__note { margin: var(--s-4) 0 0; font-size: var(--t-small, 13px); color: var(--muted); }
+@media (max-width: 639px) { .how__note { display: none; } }
+
+/* order ticket mock: four order types, as in the app (Market, Limit, Scaled, DCA) */
+.ui-slider__seg { grid-template-columns: repeat(4, 1fr); }
+
+/* Mock windows that mirror the real app (Portfolio in the hero, the Trade page below). Static pictures in markup. */
+.mk { --mk-up: #17855b; --mk-down: #cf3f57; font-size: 13px; line-height: 1.4; color: var(--u-ink); }
+:root[data-theme="dark"] .mk { --mk-up: #7fd6ae; --mk-down: #ff7285; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mk { --mk-up: #7fd6ae; --mk-down: #ff7285; } }
+.mk-sp { flex: 1; }
+.mk-up { color: var(--mk-up) !important; }
+.mk-box { border: 1px solid var(--u-line); border-radius: 12px; background: var(--u-bg); min-width: 0; overflow: hidden; }
+.mk-tabs { display: flex; align-items: center; gap: 16px; padding: 0 12px; border-bottom: 1px solid var(--u-line); color: var(--u-muted); white-space: nowrap; }
+.mk-tabs span { padding: 9px 0 8px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.mk-tabs span.is-on { color: var(--u-ink); border-color: var(--u-ink); font-weight: 500; }
+.mk-tabs i { font-style: normal; font-size: 11.5px; padding: 2px 6px; border-radius: 6px; margin-left: -10px; }
+.mk-tabs i.is-on { background: var(--u-fill-2); color: var(--u-ink); }
+.mk-tr { display: grid; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--u-line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-tr > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.mk-tr > span:first-child { text-align: left; }
+.mk-th { border-top: 0; padding-top: 9px; padding-bottom: 4px; color: var(--u-muted); font-size: 12px; }
+.mk-tr small { color: var(--u-muted); font-size: 11.5px; }
+.mk-done { color: var(--u-muted); }
+.mk-tag { font-style: normal; font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--u-accent) 14%, transparent); color: var(--u-accent-text, var(--u-accent)); }
+.mk-tag--done { background: var(--u-fill-2); color: var(--u-muted); }
+.mk-x { font-style: normal; font-size: 11.5px; padding: 2px 9px; border-radius: 8px; border: 1px solid var(--u-line-2, var(--u-line)); }
+.mk-btn { padding: 5px 12px; border-radius: 9px; border: 1px solid var(--u-line-2, var(--u-line)); font-size: 12px; font-weight: 500; }
+.mk-btn--pri { background: var(--u-accent); border-color: var(--u-accent); color: var(--u-accent-ink, #fff); }
+.mk svg { display: block; width: 100%; }
+.mk svg .l { fill: none; stroke: var(--u-accent); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.mk svg .a { fill: var(--u-accent); opacity: 0.09; }
+.mk svg .u { fill: var(--mk-up); stroke: var(--mk-up); } .mk svg .d { fill: var(--mk-down); stroke: var(--mk-down); }
+.mk svg line { stroke-width: 1; vector-effect: non-scaling-stroke; }
+.mk svg .o { stroke: var(--u-accent); stroke-dasharray: 4 4; opacity: 0.7; } .mk svg .o.s { stroke: #e0a13a; }
+.mk-row { display: flex; justify-content: space-between; gap: 10px; }
+.mk-row i { font-style: normal; color: var(--u-muted); }
+.mk-row b { font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* hero: Portfolio */
+.mk-pf { display: grid; gap: 8px; padding: 12px; min-height: 380px; align-content: start; }
+.mk-head { display: flex; align-items: center; gap: 6px; }
+.mk-head > b { font-size: 18px; font-weight: 500; letter-spacing: -0.01em; }
+.mk-top { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 8px; }
+.mk-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mk-kpi { padding: 10px 12px; display: grid; gap: 2px; }
+.mk-kpi span, .mk-kpi em { font-style: normal; font-size: 12px; color: var(--u-muted); }
+.mk-kpi b { font-size: 20px; font-weight: 500; letter-spacing: -0.01em; }
+.mk-kpi b small { font-size: 12px; font-weight: 400; color: var(--u-muted); }
+.mk-chart { display: flex; flex-direction: column; }
+.mk-chart svg { flex: 1; min-height: 96px; }
+.mk-pf .mk-tr { grid-template-columns: 0.8fr 1fr 1.2fr 1fr 0.7fr 1.2fr; }
+
+/* product: the Trade page */
+.mk-td { overflow: hidden; padding: 0; margin-top: 48px; }
+.mk-strip { display: flex; align-items: center; gap: 28px; padding: 10px 16px; border-bottom: 1px solid var(--u-line); white-space: nowrap; overflow: hidden; }
+.mk-pair { font-weight: 600; font-size: 14px; padding: 5px 12px; border-radius: 9px; background: var(--u-fill-2); }
+.mk-px { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.mk-strip span i { display: block; font-style: normal; font-size: 11px; color: var(--u-muted); }
+.mk-strip span b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.mk-earn { padding: 6px 12px; border-radius: 9px; background: color-mix(in srgb, var(--mk-up) 12%, transparent); color: var(--mk-up); font-size: 12.5px; }
+.mk-cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 8px; padding: 8px; background: var(--u-fill, transparent); }
+.mk-left, .mk-side { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.mk-chartbig svg { height: 300px; }
+.mk-td .mk-tr { grid-template-columns: 44px 1.3fr 1.1fr 0.7fr 1.1fr 0.8fr 70px; }
+.mk-form { padding: 10px; display: grid; gap: 9px; }
+.mk-form .mk-tabs { padding: 0 2px; gap: 14px; }
+.mk-bs { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 10px; background: var(--u-fill-2); text-align: center; font-weight: 600; color: var(--u-muted); }
+.mk-bs span { padding: 7px; border-radius: 8px; }
+.mk-bs .is-on { background: color-mix(in srgb, var(--mk-up) 16%, var(--u-bg)); color: var(--mk-up); }
+.mk-field { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; padding: 8px 10px; border-radius: 10px; background: var(--u-fill-2); }
+.mk-field i { grid-column: 1 / -1; font-style: normal; font-size: 11.5px; color: var(--u-muted); }
+.mk-field b { font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.mk-field em { font-style: normal; font-weight: 600; font-size: 12px; align-self: center; }
+.mk-slider { position: relative; height: 14px; margin: 0 6px; }
+.mk-slider::before { content: ""; position: absolute; inset: 6px 0 auto 0; height: 2px; background: var(--u-line-2, var(--u-line)); }
+.mk-slider::after { content: ""; position: absolute; left: 0; top: 6px; width: 70%; height: 2px; background: var(--u-accent); }
+.mk-slider u { position: absolute; left: 70%; top: 1px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--u-ink); z-index: 1; }
+.mk-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.mk-check u { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--u-line-2, var(--u-line)); }
+.mk-check u.is-on { background: var(--u-accent); border-color: var(--u-accent); }
+.mk-go { text-align: center; padding: 10px; border-radius: 10px; background: #14a06c; color: #fff; font-weight: 600; font-size: 14px; }
+.mk-acct { padding: 10px 12px; display: grid; gap: 7px; }
+.mk-acct > b { font-weight: 600; }
+@media (max-width: 900px) {
+  .mk-cols { grid-template-columns: minmax(0, 1fr); }
+  .mk-acct, .mk-strip span, .mk-strip .mk-sp { display: none; }
+  .mk-chartbig svg { height: 200px; }
+  .mk-kpis { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .mk-kpis .mk-kpi:nth-child(3) { display: none; }
+  .mk-pf .mk-tr { grid-template-columns: 0.8fr 1fr 1fr 1fr; }
+  .mk-pf .mk-tr > span:nth-child(3), .mk-pf .mk-tr > span:nth-child(5) { display: none; }
+}
+/* up to a laptop (1279px): the order table leaves out the order's number, the filled share and the cancel button,
+   so every amount and what it has earned shows whole */
+@media (max-width: 1279px) {
+  .mk-td .mk-tr { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 0.65fr); }
+  .mk-td .mk-tr > span:nth-child(1), .mk-td .mk-tr > span:nth-child(4), .mk-td .mk-tr > span:nth-child(7) { display: none; }
+  .mk-td .mk-tr > span:nth-child(2) { text-align: left; }
+}
+/* a phone: each order on two lines (its number, amount and status; then its limit and what it has earned), and the
+   balances keep the coin, the balance and the interest */
+@media (max-width: 639px) {
+  .mk-td .mk-tr { grid-template-columns: 30px minmax(0, 1fr) auto; grid-template-areas: "id amt st" ". lim earn"; column-gap: 10px; row-gap: 3px; }
+  .mk-td .mk-tr > span:nth-child(1) { display: block; grid-area: id; }
+  .mk-td .mk-tr > span:nth-child(2) { grid-area: amt; text-align: left; }
+  .mk-td .mk-tr > span:nth-child(3) { grid-area: lim; text-align: left; color: var(--u-muted); }
+  .mk-td .mk-tr > span:nth-child(5) { grid-area: earn; }
+  .mk-td .mk-tr > span:nth-child(6) { grid-area: st; }
+  .mk-pf .mk-tr { grid-template-columns: 0.6fr 1fr 1.3fr; }
+  .mk-pf .mk-tr > span:nth-child(4) { display: none; }
+  .mk-kpi b { font-size: 16px; }
+  /* the trade window shows its chart and its orders whole (the section grows with it, as the kit lets a phone
+     section); the order form is left to wider screens */
+  #product .mk-td.fill { flex: none; }
+  #product .mk-side { display: none; }
+}
+@media (max-width: 374px) { .mk-td .mk-tr small { display: none; } }
+.mk-form--mini { width: 288px; box-shadow: var(--u-shadow, 0 8px 24px rgb(0 0 0 / 0.12)); }
+.mk-dlg { width: min(100%, 400px); padding: 18px; display: grid; gap: 10px; box-shadow: var(--u-shadow, 0 8px 24px rgb(0 0 0 / 0.12)); }
+.mk-dlg__t { font-size: 17px; font-weight: 500; letter-spacing: -0.01em; margin-bottom: 2px; }
+.mk-dlg .mk-row { padding-bottom: 9px; border-bottom: 1px solid var(--u-line); }
+.mk-dlg__acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: center; margin-top: 2px; }
+.mk-dlg__acts .mk-btn { padding: 9px; font-size: 13px; }
+.mk-dlg__fine { font-style: normal; font-size: 12px; color: var(--u-muted); }
+
+/* ---------------------------------------------------------------- the page's own motion (26 Nov 2026)
+   page.js moves these; the kit's motion layer stays as it is. Off with <html data-motion="off">; under
+   prefers-reduced-motion numbers and words still change, nothing slides. */
+/* hero: interest that keeps adding up; only the digits that change move */
+.mk-live { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-live > span { display: inline-block; }
+/* in the KPI the live total keeps the figure's own size and colour (.mk-kpi span is the label's small grey) */
+.mk-kpi b .mk-live, .mk-kpi b .mk-live > span { font-size: inherit; color: inherit; }
+.mk-live > span.roll { animation: mk-roll 220ms var(--m-ease, cubic-bezier(.2, .8, .2, 1)) both; }
+@keyframes mk-roll { from { transform: translateY(45%); opacity: 0; } }
+/* "Every order and what it earned": the fill notice, in the empty lower corner of the chart */
+.mk-chartbig { position: relative; }
+.mk-note { position: absolute; z-index: 3; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--u-bg, #fff); box-shadow: 0 0 0 1px var(--u-line, rgba(0,0,0,.1)), 0 14px 32px -14px rgba(11, 21, 48, .45); font-size: 12.5px; line-height: 1.35; color: var(--u-ink); }
+.mk-note b { display: block; font-weight: 600; }
+.mk-note span { color: var(--u-muted); font-variant-numeric: tabular-nums; }
+.mk-note i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: color-mix(in srgb, var(--mk-up) 16%, transparent); color: var(--mk-up); font-style: normal; font-size: 11px; }
+/* "An order in 3 steps": a picture that has not been seen yet waits behind its bottom edge */
+.is-veiled { clip-path: inset(0 0 100% 0); }
+/* the order types: each says what it is in the line under them */
+.how__types li[data-note] { transition: color 150ms ease; }
+.how__types.is-pointing li:not(.is-on) { color: var(--muted); }
+.how__note.is-swap { display: grid; }
+.how__note.is-swap > span { grid-area: 1 / 1; transition: opacity 160ms ease, filter 160ms ease; }
+.how__note.is-swap > span.is-off { opacity: 0; filter: blur(2px); }
+@media (prefers-reduced-motion: reduce) {
+  .mk-live > span.roll { animation: none; }
+  .how__note.is-swap > span { transition: none; filter: none; }
+}
+
+/* ---------------------------------------------------------------- backgrounds (26 Nov 2026)
+   The first screen stands on the painted sky (the kit draws it: data-fx on .hero-sky, the same picture the
+   window's frame had); the window floats on it. Three sections further down have a quiet moving ground of their
+   own (backdrops.js): the statement a price line, the beta form ripples, the footer the tide. Each moves only
+   while it is on screen; on a phone, with data-motion="off" or under reduced motion
+   each is drawn once and holds still. */
+main > .hero { overflow-x: clip; }
+.hero-sky {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; background-color: transparent !important;
+  --fx-bg: var(--ground-bg); --fx-surface: var(--ground-surface); --fx-ink: var(--ground-ink); --fx-accent: var(--ground-accent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+/* a quiet place behind the headline, the lead and the buttons */
+.hero-sky::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 46% 40% at 50% 34%, var(--bg) 0%, color-mix(in srgb, var(--bg) 55%, transparent) 55%, transparent 100%); }
+:root[data-tone="dark"] .hero-sky > .fx-canvas { filter: brightness(0.3) saturate(1.25) hue-rotate(-6deg); }
+.hero--centred .hero__window { background: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .hero-sky:has(> .fx-canvas) { animation: hero-sky-in 1.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+}
+@keyframes hero-sky-in { from { filter: blur(18px); transform: scale(1.06); opacity: 0; } }
+
+.bd { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+  color: var(--accent); text-decoration-color: var(--bg); }   /* backdrops.js reads its colours from these two */
+.bd > canvas, .bd > svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+/* the statement keeps a low band under its words, where the price line runs */
+@media (min-width: 640px) { main > #fill.section { padding-bottom: calc(var(--padb) + var(--bar) + 160px); } }
+.bd--tide { top: auto; height: 260px; }
+/* the pause button of a moving ground sits in its section's bottom-right corner, above the words' layer */
+.bd-pause.bd-pause { position: absolute; right: 12px; bottom: 12px; z-index: 6; }
+
+/* "Every order and what it earned": the chart draws in from the left the first time it is seen (page.js); under the
+   pointer, a crosshair with the price at its height and the candle's open, high, low and close */
+.mk-chartbig svg.is-undrawn { clip-path: inset(0 100% 0 0); }
+@media (hover: hover) { .mk-chartbig svg { cursor: crosshair; } }
+.mk svg .mk-xh line { stroke: var(--u-muted); stroke-dasharray: 3 3; }
+.mk-xh, .mk-xh-tag, .mk-xh-read { opacity: 0; transition: opacity 120ms ease; pointer-events: none; }
+.mk-chartbig.is-xh :is(.mk-xh, .mk-xh-tag, .mk-xh-read) { opacity: 1; }
+.mk-xh-tag { position: absolute; right: 6px; transform: translateY(-50%); padding: 2px 6px; border-radius: 5px; background: var(--u-ink); color: var(--u-bg); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.mk-xh-read { font-size: 11.5px; color: var(--u-muted); font-variant-numeric: tabular-nums; }
+.mk-xh-read b { color: var(--u-ink); font-weight: 500; margin: 0 10px 0 4px; }
+@media (max-width: 900px) { .mk-xh-read { display: none; } }
+/* where the live price crosses a dashed order line, a ring (amber on the amber line); the chart's pause button sits
+   under the window's bottom-right corner, as the hero window's does */
+.mk-ring { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; border: 1.5px solid var(--u-accent); pointer-events: none; }
+.mk-ring--s { border-color: #e0a13a; }
+#product > .wrap > button.mk-chart-pause { right: 0; bottom: -42px; box-shadow: none; }

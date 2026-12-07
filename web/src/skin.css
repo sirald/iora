@@ -1,0 +1,889 @@
+/* Iora look: the "order slip". This file loads last and sets the shared look of the three pages (home, app, docs).
+   The ":root:root" prefix in the selectors makes these rules win over the page rules whatever the load order:
+   square boxes, thin lines, no shadow/gradient/glow, numbers in a monospaced typeface.
+   Colors come from the tokens in base.css. Layout rules stay in landing.css / style.css / docs.css. */
+
+/* 1) Flat and square */
+/* The square look is for the home page and docs; the app (body.appbody) uses the rounded product look (section 11). */
+/* (The docs page used to be forced square here; nothing on the site has sharp corners any more.) */
+:root:root body:not(.appbody) *, :root:root body:not(.appbody) *::before, :root:root body:not(.appbody) *::after { backdrop-filter: none !important; }
+:root:root .live, :root:root .chain-dot, :root:root .wdot, :root:root .dot, :root:root .th-ring, :root:root .spin, :root:root .spinner, :root:root input[type="radio"] { border-radius: 999px !important; }
+:root:root input[type="range"]::-webkit-slider-thumb { border-radius: 999px !important; }
+:root:root input[type="range"]::-moz-range-thumb { border-radius: 999px !important; }
+:root:root body, :root:root body.landing { background: var(--bg) !important; font-family: var(--sans); }
+:root:root .hero::after, :root:root .glow::after, :root:root .sim::before { display: none !important; }
+:root:root .live, :root:root .chain-dot, :root:root #connect .wdot { box-shadow: none !important; }
+
+/* 2) Type */
+:root:root h1, :root:root h2, :root:root h3 { font-family: var(--display); font-weight: 500; }
+:root:root h1, :root:root h2 { background: none !important; color: var(--text); -webkit-text-fill-color: currentColor; }
+:root:root h1 { letter-spacing: -0.04em; }
+:root:root h1 .ini { color: inherit; -webkit-text-fill-color: currentColor; }
+:root:root .facts dd, :root:root .costs td, :root:root .calc output, :root:root .calc b, :root:root .live-grid dd, :root:root .stat b, :root:root .num, :root:root code, :root:root kbd, :root:root .addr, :root:root .mono, :root:root #c-earn, :root:root #c-amount-v, :root:root #c-days-v, :root:root #c-apy-v { font-family: var(--mono); letter-spacing: -0.02em; }
+:root:root code { font-size: 0.92em; }
+
+/* 3) Buttons */
+:root:root .btn { box-shadow: inset 0 0 0 1px var(--line-2); background: transparent; color: var(--text); font-weight: 500; transition: background 0.15s, color 0.15s; }
+:root:root .btn:hover { background: var(--text); color: var(--bg); box-shadow: inset 0 0 0 1px var(--text); transform: none !important; filter: none !important; }
+:root:root .btn.primary, :root:root button.primary { background: var(--primary-1) !important; color: var(--accent-ink) !important; box-shadow: none !important; filter: none !important; font-weight: 600; }
+:root:root .btn.primary:hover, :root:root button.primary:hover { background: var(--primary-2) !important; }
+:root:root .nav-app { background: var(--primary-1) !important; color: var(--accent-ink) !important; box-shadow: none !important; font-weight: 500; }
+:root:root .chain-pill { background: transparent !important; box-shadow: none !important; padding-left: 0 !important; font-family: var(--mono); font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+
+/* 4) Boxes: a thin line instead of a shadow */
+:root:root .glow, :root:root .lift, :root:root .steps li, :root:root .rules div, :root:root .use-grid article, :root:root .panel, :root:root .setup, :root:root .ticket, :root:root .novault, :root:root .card, :root:root [class*="card"] { box-shadow: inset 0 0 0 1px var(--line) !important; }
+:root:root .glow:hover, :root:root .lift:hover { transform: none !important; box-shadow: inset 0 0 0 1px var(--line-2) !important; }
+:root:root input, :root:root select, :root:root textarea { box-shadow: none; }
+:root:root :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 5) Home page hero: water level and buoy */
+:root:root .tidehero { margin: 0; min-width: 0; }
+:root:root .th-stage { position: relative; height: 520px; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
+:root:root .th-meter { position: absolute; left: 12%; top: 0; display: flex; flex-direction: column; }
+:root:root .th-meter > span { font-size: 13px; color: var(--muted); }
+:root:root .th-meter b { font: 400 clamp(30px, 3.4vw, 40px)/1.15 var(--mono); letter-spacing: -0.03em; color: var(--accent); font-variant-numeric: tabular-nums; }
+:root:root .th-meter small { font-size: 12px; letter-spacing: 0.04em; }
+:root:root .th-limit { position: absolute; left: 0; top: 370px; width: 100%; border-top: 1.5px dashed var(--accent); }
+:root:root .th-limit-label { position: absolute; left: 12%; top: 380px; font: 13px var(--mono); color: var(--accent); }
+:root:root .th-tide { position: absolute; left: 0; top: 170px; width: 100%; height: 420px; border-top: 2px solid var(--text); background: linear-gradient(color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%); animation: th-tide 12s ease-in-out infinite; }
+:root:root .th-price-label { position: absolute; right: 13%; top: -30px; font: 13px var(--mono); color: var(--text-2); }
+:root:root .th-ring { position: absolute; left: 50%; border: 1.5px solid var(--accent); box-sizing: border-box; }
+:root:root .th-ring.r1 { top: -52px; width: 60px; height: 60px; margin-left: -30px; border-width: 2px; animation: th-r1 12s ease-out infinite; }
+:root:root .th-ring.r2 { top: -66px; width: 88px; height: 88px; margin-left: -44px; animation: th-r2 12s ease-out infinite; }
+:root:root .th-ring.r3 { top: -80px; width: 116px; height: 116px; margin-left: -58px; animation: th-r3 12s ease-out infinite; }
+:root:root .th-buoy { position: absolute; left: 50%; top: -40px; width: 36px; height: 44px; margin-left: -18px; transform-origin: 50% 100%; animation: th-bob 3.2s ease-in-out infinite; }
+:root:root .th-fill { position: absolute; left: 0; top: 232px; width: 100%; display: flex; justify-content: center; animation: th-fill 12s ease-out infinite; }
+:root:root .th-fill span { padding: 8px 16px; background: var(--primary-1); color: var(--accent-ink); font: 500 13.5px var(--mono); }
+:root:root .tidehero figcaption { margin: 10px 0 0 12%; font-size: 13px; color: var(--muted); }
+@keyframes th-tide { 0% { transform: translateY(0); } 12% { transform: translateY(46px); } 22% { transform: translateY(30px); } 38% { transform: translateY(96px); } 50% { transform: translateY(78px); } 64% { transform: translateY(150px); } 75%, 100% { transform: translateY(200px); } }
+@keyframes th-bob { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+@keyframes th-r1 { 0%, 14% { opacity: 0; transform: scale(0.7); } 20%, 96% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes th-r2 { 0%, 34% { opacity: 0; transform: scale(0.7); } 40%, 96% { opacity: 0.75; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes th-r3 { 0%, 54% { opacity: 0; transform: scale(0.7); } 60%, 96% { opacity: 0.5; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes th-fill { 0%, 74% { opacity: 0; } 79%, 95% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  :root:root .th-tide, :root:root .th-buoy, :root:root .th-ring, :root:root .th-fill { animation: none !important; }
+  :root:root .th-tide { transform: translateY(200px); }
+}
+@media (max-width: 860px) { :root:root .th-stage { height: 460px; } }
+
+/* 6) App: vault allocation bar. Two parts from the same color family, told apart by a light/dark tone. */
+:root:root .a-free { background: color-mix(in srgb, var(--accent) 35%, var(--bg-2)); }
+:root:root .a-res { background: var(--accent); }
+
+/* 7) App: tabs. A page-wide row of underlined tabs instead of boxed pills. */
+:root:root .appnav { width: 100%; gap: 28px; padding: 0; background: none; box-shadow: inset 0 -1px 0 var(--line); overflow-x: auto; scrollbar-width: none; }
+:root:root .appnav::-webkit-scrollbar { display: none; }
+:root:root .appnav a { flex: none; padding: 12px 0 13px; font-size: 15px; white-space: nowrap; color: var(--muted); box-shadow: none; background: none; }
+:root:root .appnav a:hover { color: var(--text); }
+:root:root .appnav a[aria-current="page"] { color: var(--text); background: none; box-shadow: inset 0 -2px 0 var(--accent); }
+:root:root .appnav .new { background: none; padding: 0; font: 500 11px var(--mono); color: var(--accent); }
+
+/* 8) App: pool summary. In the right column, under the orders; a single row for the page's own asset. */
+:root:root .poolbox .count { color: var(--muted); font-weight: 400; }
+:root:root .pool-grid { display: block; border: 0; padding-top: 14px; }
+:root:root .pool-grid > p { margin: 0; font-size: 14px; }
+:root:root .pool-card { display: grid; grid-template-columns: auto auto minmax(140px, 1fr); gap: 4px 32px; align-items: center; padding: 0; min-width: 0; box-shadow: none !important; background: none; border: 0; }
+:root:root .pool-card h3 { margin: 0; font: 500 15px var(--mono); display: grid; gap: 2px; }
+:root:root .pool-card h3 span { font: 400 12px var(--sans); }
+:root:root .pool-card dl { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 28px; }
+:root:root .pool-card dt { font-size: 12px; color: var(--muted); }
+:root:root .pool-card dd { margin: 0; padding: 0; text-align: left; font: 400 17px/1.3 var(--mono); letter-spacing: -0.02em; color: var(--text); white-space: nowrap; }
+:root:root .pool-card dd small { font: 400 12px var(--sans); letter-spacing: 0; color: var(--muted); }
+:root:root .pool-card dd.pos { color: var(--accent); }
+:root:root .pool-util { margin: 0; }
+:root:root .pool-util-bar { position: relative; height: 4px; background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line); }
+:root:root .pool-util-bar span { display: block; height: 100%; background: var(--accent); }
+:root:root .pool-util-bar i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); }
+:root:root .pool-util-legend { display: flex; justify-content: space-between; margin-top: 4px; font: 11.5px var(--mono); color: var(--muted); }
+:root:root .pool-info { margin-top: 12px; font-size: 13px; }
+:root:root .pool-info summary { cursor: pointer; color: var(--accent); width: max-content; }
+:root:root .pool-full { margin-top: 10px; overflow-x: auto; }
+:root:root .pool-full table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+:root:root .pool-full th, :root:root .pool-full td { padding: 7px 14px 7px 0; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+:root:root .pool-full thead th { font-weight: 400; color: var(--muted); font-size: 12.5px; }
+:root:root .pool-full td { font-family: var(--mono); }
+:root:root .pool-info .fine { margin: 10px 0 0; }
+@media (max-width: 620px) {
+  :root:root .pool-card { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  :root:root .appnav { gap: 20px; }
+}
+
+/* 9) App: repeated boxes are removed. The Market box (rate and utilisation are in the pool summary, the price in the
+   order form) and the Wallet box (in the wallet menu at the top) are not shown; an empty price scale takes no room. */
+:root:root .panel.market, :root:root .cols > .side > section.panel { display: none !important; }
+:root:root .ladder-panel:has(> .ladder > .empty) { display: none; }
+:root:root #plain { display: none !important; }
+/* Without a vault the side box must not be left alone in a narrow column */
+:root:root body:not(.has-vault) .view[data-view-pane="vault"] .cols,
+:root:root body:not(.has-svault) .sellview .cols { grid-template-columns: minmax(0, 1fr); grid-template-areas: "deck"; }
+:root:root body:not(.has-vault) .view[data-view-pane="vault"] .deck,
+:root:root body:not(.has-svault) .sellview .deck { max-width: 720px; }
+:root:root body:not(.has-vault) .view[data-view-pane="vault"] .side,
+:root:root body:not(.has-svault) .sellview .side { display: none; }
+
+/* 10) App layout: order card on the left, open orders on the right as small cards (the CoW Swap layout). */
+:root:root .cols,
+:root:root body.has-svault .sellview .cols,
+:root:root .lendpage .lp-cols { grid-template-columns: 440px minmax(0, 1fr); grid-template-areas: "side deck"; gap: 36px; }
+:root:root .deck { gap: 28px; align-content: start; }
+/* No box in the right column: heading + list */
+:root:root .deck > .panel { background: none; box-shadow: none !important; padding: 0; }
+:root:root .deck > .panel > .head { padding-bottom: 10px; border-bottom: 1px solid var(--line-2); margin-bottom: 0; }
+:root:root .deck > .panel h2 { font-size: 16px; font-weight: 600; }
+:root:root .deck > .panel.safety { padding-top: 18px; border-top: 1px solid var(--line); }
+:root:root .deck > .panel.safety h2 { font-size: 14px; color: var(--muted); font-weight: 500; }
+:root:root .deck > .panel.safety li { font-size: 13.5px; }
+/* Orders: small two-line cards instead of a table */
+:root:root #orders, :root:root #sv-orders { overflow: visible; }
+:root:root #orders table, :root:root #sv-orders table,
+:root:root #orders tbody, :root:root #sv-orders tbody { display: block; }
+:root:root #orders thead, :root:root #sv-orders thead { display: none; }
+:root:root #orders tr, :root:root #sv-orders tr { display: grid; grid-template-columns: auto auto auto auto minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+:root:root #orders[data-show="open"] tr.is-done { display: none; }
+:root:root #orders td, :root:root #sv-orders td { display: block; padding: 0; border: 0; font-size: 13px; white-space: nowrap; min-width: 0; }
+:root:root #orders td .muted, :root:root #sv-orders td .muted,
+:root:root #orders td .then-note, :root:root #sv-orders td .then-note { display: inline; margin-left: 6px; font-size: 12px; }
+:root:root #orders td:nth-child(1), :root:root #sv-orders td:nth-child(1) { grid-area: 1 / 1; font: 12px var(--mono); color: var(--muted); }
+:root:root #orders td:nth-child(2), :root:root #sv-orders td:nth-child(2) { grid-area: 1 / 2; font: 500 15px var(--mono); letter-spacing: -0.02em; color: var(--text); }
+:root:root #orders td:nth-child(3), :root:root #sv-orders td:nth-child(3) { grid-area: 1 / 3 / 2 / 6; font: 14px var(--mono); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+:root:root #orders td:nth-child(3)::before { content: "at "; font-family: var(--sans); color: var(--muted); }
+:root:root #orders td:nth-child(8), :root:root #sv-orders td:nth-child(8) { grid-area: 1 / 6; justify-self: end; }
+:root:root #orders td:nth-child(4), :root:root #sv-orders td:nth-child(4) { grid-area: 2 / 1 / 3 / 3; display: flex; align-items: center; gap: 8px; font-family: var(--mono); color: var(--muted); }
+:root:root #orders td:nth-child(4) .bar, :root:root #sv-orders td:nth-child(4) .bar { width: 56px; flex: none; margin: 0; }
+:root:root #orders td:nth-child(6), :root:root #sv-orders td:nth-child(6) { grid-area: 2 / 3; }
+:root:root #orders td:nth-child(7), :root:root #sv-orders td:nth-child(7) { grid-area: 2 / 4; color: var(--muted); }
+:root:root #orders tr.is-open td:nth-child(7)::before, :root:root #sv-orders tr.is-open td:nth-child(7)::before { content: "ends "; }
+:root:root #orders td:nth-child(5), :root:root #sv-orders td:nth-child(5) { grid-area: 2 / 4; color: var(--muted); }
+:root:root #orders td:nth-child(5)::before, :root:root #sv-orders td:nth-child(5)::before { content: "avg "; }
+:root:root #orders tr.is-open td:nth-child(5), :root:root #sv-orders tr.is-open td:nth-child(5),
+:root:root #orders tr.is-done td:nth-child(7), :root:root #sv-orders tr.is-done td:nth-child(7) { display: none; }
+:root:root #orders td:nth-child(9), :root:root #sv-orders td:nth-child(9) { grid-area: 2 / 6; justify-self: end; display: flex; gap: 6px; }
+:root:root #orders td:nth-child(9) button, :root:root #sv-orders td:nth-child(9) button { padding: 4px 10px; font-size: 12.5px; }
+:root:root #orders tr.is-done td:nth-child(2), :root:root #sv-orders tr.is-done td:nth-child(2) { color: var(--text-2); }
+:root:root #orders[data-show="open"]:has(tr):not(:has(tr.is-open))::after { content: "No open orders right now. Choose All to see filled and cancelled ones."; display: block; padding: 22px 0; color: var(--muted); font-size: 14px; }
+:root:root .empty { text-align: left; padding: 18px 0; }
+@media (max-width: 1000px) {
+  :root:root .cols,
+  :root:root body.has-svault .sellview .cols,
+  :root:root .lendpage .lp-cols { grid-template-columns: minmax(0, 1fr); grid-template-areas: "side" "deck"; gap: 24px; }
+  :root:root .side { max-width: 560px; }
+}
+@media (max-width: 520px) {
+  :root:root #orders tr, :root:root #sv-orders tr { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  :root:root #orders td:nth-child(3), :root:root #sv-orders td:nth-child(3) { grid-area: 1 / 3 / 2 / 4; }
+  :root:root #orders td:nth-child(8), :root:root #sv-orders td:nth-child(8) { grid-area: 1 / 4; }
+  :root:root #orders td:nth-child(4), :root:root #sv-orders td:nth-child(4) { grid-area: 2 / 1 / 3 / 4; }
+  :root:root #orders td:nth-child(6), :root:root #sv-orders td:nth-child(6) { grid-area: 3 / 1 / 4 / 3; }
+  :root:root #orders td:nth-child(7), :root:root #sv-orders td:nth-child(7),
+  :root:root #orders td:nth-child(5), :root:root #sv-orders td:nth-child(5) { grid-area: 3 / 3; }
+  :root:root #orders td:nth-child(9), :root:root #sv-orders td:nth-child(9) { grid-area: 2 / 4; }
+}
+:root:root #orders td, :root:root #sv-orders td { text-align: left; }
+
+/* 11) App: product look. The common language of apps such as Morpho / CoW / Jupiter: filled, rounded
+   surfaces (instead of lines), three surface levels, one strong primary button, colors that carry meaning
+   (blue = action, green = earnings, amber = reserved for an order) and big number / small label contrast. */
+:root:root body.appbody { --amber: #a05a00; --cta: #1f4fd1; --cta-hi: #163a9e; --card: var(--surface); --inset: var(--bg-2);
+  background: radial-gradient(1100px 520px at 12% -8%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 62%), radial-gradient(900px 480px at 96% 4%, color-mix(in srgb, var(--ok) 6%, transparent), transparent 60%), var(--bg) !important; background-repeat: no-repeat !important; }
+:root[data-theme="dark"]:root body.appbody { --amber: #f0b454; --cta: #2f62ea; --cta-hi: #4676f5; --card: #0f172b; --inset: #0a1020; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]):root body.appbody { --amber: #f0b454; --cta: #2f62ea; --cta-hi: #4676f5; --card: #0f172b; --inset: #0a1020; } }
+
+/* Tabs: pill */
+:root:root .appbody .appnav { width: fit-content; max-width: min(100%, calc(100vw - 28px)); min-width: 0; gap: 2px; padding: 4px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); border-radius: 16px; }
+:root:root .appbody .appnav a { padding: 9px 16px; border-radius: 12px; font-size: 14.5px; }
+:root:root .appbody .appnav a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); box-shadow: none; }
+:root:root .appbody .appnav .new { padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); font-family: var(--sans); }
+
+/* Vault summary: colored top card */
+:root:root .appbody .overview { padding: 24px 28px 22px; border-radius: 16px; background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 15%, var(--card)), var(--card) 58%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, var(--line)); }
+:root:root .appbody .overview h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+:root:root .appbody .vault-chip { background: color-mix(in srgb, var(--bg) 55%, transparent); box-shadow: inset 0 0 0 1px var(--line); border-radius: 12px; }
+:root:root .appbody .alloc-bar { height: 10px; border-radius: 999px; gap: 3px; background: none; }
+:root:root .appbody .alloc-bar span { border-radius: 999px; }
+:root:root .appbody .a-free { background: var(--accent); }
+:root:root .appbody .a-res { background: var(--amber); }
+:root:root .appbody .alloc-legend .sw { border-radius: 10px; }
+:root:root .appbody .portfolio { border-radius: 16px; background: var(--card); }
+:root:root .appbody .novault { border-radius: 16px; }
+
+/* Order card */
+:root:root .appbody .ticket { border-radius: 16px; padding: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line), 0 18px 50px -28px rgba(0, 0, 0, 0.55) !important; }
+:root:root .appbody .ticket .seg { border-radius: 12px; background: var(--inset); }
+:root:root .appbody .ticket .seg button { border-radius: 12px; }
+:root:root .appbody .box { border-radius: 16px; background: var(--inset); box-shadow: inset 0 0 0 1px transparent !important; }
+:root:root .appbody .box:focus-within { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent) !important; }
+/* One focus mark per field: the box's own line shows where you are, so the input inside draws none of its own
+   (the two together read as a box inside a box). */
+:root:root .appbody .box input:focus-visible, :root:root .appbody .box select:focus-visible { outline: none; box-shadow: none; }
+:root:root .appbody .box.out { background: color-mix(in srgb, var(--ok) 6%, var(--inset)); }
+:root:root .appbody .ticket .chips button, :root:root .appbody .ticket .opts button { border-radius: 10px; }
+:root:root .appbody .btn.primary, :root:root .appbody button.primary { background: var(--cta) !important; color: #fff !important; border-radius: 16px; font-weight: 600; box-shadow: 0 10px 26px -12px color-mix(in srgb, var(--cta) 80%, transparent) !important; }
+:root:root .appbody .btn.primary:hover, :root:root .appbody button.primary:hover { background: var(--cta-hi) !important; }
+:root:root .appbody .btn.primary:disabled, :root:root .appbody button.primary:disabled { box-shadow: none !important; opacity: 0.55; }
+:root:root .appbody .btn { border-radius: 12px; }
+
+/* Right column: sections are cards, orders are small cards one by one */
+:root:root .appbody .deck { gap: 18px; }
+:root:root .appbody .deck > .panel { background: var(--card); box-shadow: inset 0 0 0 1px var(--line) !important; padding: 18px 20px; border-radius: 16px; }
+:root:root .appbody .deck > .panel > .head { border-bottom: 0; padding-bottom: 6px; }
+:root:root .appbody #orders tr, :root:root .appbody #sv-orders tr { padding: 12px 14px; margin-top: 8px; border: 0; border-radius: 16px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); }
+:root:root .appbody #orders tr.is-open, :root:root .appbody #sv-orders tr.is-open { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--line); }
+:root:root .appbody #orders tr.is-done, :root:root .appbody #sv-orders tr.is-done { opacity: 0.8; }
+:root:root .appbody .bar { height: 6px; border-radius: 999px; }
+:root:root .appbody .bar span { border-radius: 999px; background: var(--ok); }
+:root:root .appbody .tag { border-radius: 999px; }
+:root:root .appbody .tag.cancelled { color: var(--muted); }
+:root:root .appbody .tag.expired { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+:root:root .appbody .earn-cell { color: var(--ok); }
+:root:root .appbody .pool-card dd.pos { color: var(--ok); font-size: 20px; }
+:root:root .appbody .pool-util-bar, :root:root .appbody .pool-util-bar span { border-radius: 999px; }
+:root:root .appbody .pool-util-bar { height: 6px; }
+:root:root .appbody .legacy { border-radius: 16px; }
+:root:root .appbody .legacy-item { border-radius: 16px; }
+:root:root .appbody .logbox { border-radius: 16px; }
+/* Columns cannot be wider than their content (a long row must not push the page sideways) */
+:root:root .appbody .deck, :root:root .appbody .side { grid-template-columns: minmax(0, 1fr); }
+:root:root .appbody .deck > .panel { min-width: 0; }
+:root:root .appbody #orders, :root:root .appbody #sv-orders { overflow-x: auto; }
+@media (max-width: 560px) {
+  :root:root .appbody .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :root:root .appbody .stats b, :root:root .appbody .stats .num { font-size: clamp(18px, 6.2vw, 26px); }
+  :root:root .appbody .overview { padding: 20px 18px 18px; }
+}
+
+/* 12) Markets: the app's first page. Each row is a market (buy / sell), rates live from the pool. */
+:root:root .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:root:root .appbody .mk-head { margin-bottom: 18px; }
+:root:root .appbody .panel.mk { background: var(--card); box-shadow: inset 0 0 0 1px var(--line) !important; border-radius: 16px; padding: 6px 0; overflow: hidden; }
+:root:root .appbody .mk .table-wrap { overflow-x: auto; }
+:root:root .appbody .mk-table { width: 100%; min-width: 860px; border-collapse: collapse; }
+:root:root .appbody .mk-table th { padding: 12px 22px; font-size: 12.5px; font-weight: 400; color: var(--muted); text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+:root:root .appbody .mk-table td { padding: 18px 22px; border-bottom: 1px solid var(--line); font: 400 16px/1.3 var(--mono); letter-spacing: -0.02em; color: var(--text); vertical-align: middle; white-space: nowrap; }
+:root:root .appbody .mk-table tbody tr:last-child td { border-bottom: 0; }
+:root:root .appbody .mk-table tr[data-go] { cursor: pointer; transition: background 0.12s; }
+:root:root .appbody .mk-table tr[data-go]:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+:root:root .appbody .mk-table td small { display: block; margin-top: 3px; font: 400 12px var(--sans); letter-spacing: 0; color: var(--muted); }
+:root:root .appbody .mk-table td.pos { color: var(--ok); font-size: 20px; }
+:root:root .appbody .mk-table td.muted { font: 14px var(--sans); color: var(--muted); }
+:root:root .appbody .mk-pair { display: flex; align-items: center; gap: 8px; font: 500 16px var(--sans); letter-spacing: 0; }
+:root:root .appbody .mk-pair span { color: var(--muted); }
+:root:root .appbody .mk-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+:root:root .appbody .mk-tags span { padding: 2px 9px; border-radius: 999px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); font: 12px var(--sans); letter-spacing: 0; color: var(--text-2); }
+:root:root .appbody .mk-table .pool-util { min-width: 170px; }
+:root:root .appbody .mk-table .btn.primary { padding: 9px 18px; font-size: 14px; white-space: nowrap; }
+:root:root .appbody .marketspage .pool-info { margin: 14px 4px 0; }
+
+/* Collapsible sections in the order card (Scaled orders, Advanced) */
+:root:root .appbody .ticket details.adv summary { color: var(--text-2); display: flex; align-items: center; gap: 6px; list-style: none; }
+:root:root .appbody .ticket details.adv summary::-webkit-details-marker { display: none; }
+:root:root .appbody .ticket details.adv summary::after { content: "+"; margin-left: auto; font: 400 18px/1 var(--mono); color: var(--muted); }
+:root:root .appbody .ticket details.adv[open] summary::after { content: "−"; }
+:root:root .appbody .ticket details.scaled .expiry:first-of-type { margin-top: 12px; }
+:root:root .appbody .marketspage { min-width: 0; }
+:root:root .appbody .panel.mk, :root:root .appbody .marketspage .pool-info { max-width: min(100%, calc(100vw - 28px)); }
+:root:root .appbody .mk .table-wrap { position: relative; }
+
+/* 13) Extra (showcase) markets */
+:root:root .coin.other { background: radial-gradient(circle at 50% 50%, #fff 0 3px, transparent 3.5px), #6b7a99; }
+:root:root .appbody .mk-tags span.warn { color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 35%, transparent); }
+:root:root .appbody .xwarn { margin: 0 0 16px; padding: 12px 16px; border-radius: 16px; font-size: 13.5px; line-height: 1.5; color: var(--text-2); background: color-mix(in srgb, var(--amber) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 35%, transparent); max-width: 96ch; }
+:root:root .appbody .xwarn b { color: var(--amber); }
+:root:root .appbody .xwarn button { margin-left: 8px; }
+:root:root .appbody .mk-table .btn:not(.primary) { padding: 9px 18px; font-size: 14px; }
+
+/* 14) Footer: logo and copyright line */
+:root:root .bottom { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; text-align: left; }
+:root:root .bottom-brand .mark { font-size: 20px; }
+:root:root .bottom-brand p, :root:root .foot-copy { margin: 10px 0 0; font-size: 13.5px; color: var(--muted); }
+:root:root .appbody .ticket .xwarn { margin: 12px 4px; font-size: 13px; }
+
+/* 15) Trading screen (spot exchange layout): market bar on top, chart and pool depth in the middle, order card on the
+   right with the vault summary, orders / history tabs below. Portfolio is a separate page. */
+:root:root body.appbody { --down: #c8324a; }
+:root[data-theme="dark"]:root body.appbody { --down: #ff7285; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]):root body.appbody { --down: #ff7285; } }
+:root:root .appbody .pos { color: var(--ok); }
+:root:root .appbody .neg { color: var(--down); }
+:root:root .appbody .appnav .gone { display: none !important; }
+:root:root body.appbody .shell { max-width: 1440px; }
+:root:root body.appbody[data-view="vault"] .shell, :root:root body.appbody[data-view="sell"] .shell { gap: 14px; }
+:root:root .appbody .pfpage { display: grid; gap: 18px; }
+:root:root .connected.appbody .pfpage.user-only { display: grid; }
+:root:root .appbody .pfpage[hidden] { display: none !important; }
+
+/* Market bar */
+:root:root .appbody .tbar { align-items: center; gap: 12px 32px; flex-wrap: wrap; padding: 12px 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); border-radius: 16px; }
+:root:root .connected.appbody .tbar.user-only { display: flex; }
+:root:root .appbody .tb-pair { display: flex; align-items: center; gap: 10px; }
+:root:root .appbody .pairsel { appearance: none; -webkit-appearance: none; padding: 8px 34px 8px 12px; border: 0; border-radius: 12px; font: 600 16px var(--sans); color: var(--text); cursor: pointer; background-color: var(--inset); box-shadow: inset 0 0 0 1px var(--line);
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 54%, calc(100% - 12px) 54%; background-size: 5px 5px; background-repeat: no-repeat; }
+:root:root .appbody .tb-px { display: grid; gap: 0; }
+:root:root .appbody .tb-px b { font: 500 26px/1.15 var(--mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+:root:root .appbody .tb-px small, :root:root .appbody .tb-stat span { font-size: 12px; color: var(--muted); }
+:root:root .appbody .tb-stat { display: grid; gap: 2px; }
+:root:root .appbody .tb-stat b { font: 500 14px var(--mono); font-variant-numeric: tabular-nums; }
+:root:root .appbody .tb-earn { margin-left: auto; padding: 9px 14px; border-radius: 12px; font-size: 13.5px; font-weight: 500; color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+:root:root .appbody .tb-earn b { font-family: var(--mono); font-weight: 500; color: inherit; }
+
+/* Columns: chart + orders on the left, order card on the right */
+:root:root .appbody .tradeview .cols { grid-template-columns: minmax(0, 1fr) 350px !important; grid-template-areas: "stage side" "deck side" !important; grid-template-rows: auto 1fr; gap: 14px !important; align-items: start; }
+:root:root .appbody .tradeview .tslot { grid-area: stage; min-width: 0; }
+:root:root .appbody .tradeview .side { display: grid !important; position: static; gap: 12px; max-width: none; align-content: start; }
+:root:root .appbody .tradeview .deck { max-width: none !important; gap: 14px; }
+:root:root .appbody .tstage { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: 14px; align-items: stretch; }
+:root:root .appbody .tpanel { min-width: 0; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); border-radius: 16px; }
+
+/* Chart */
+:root:root .appbody .chartcard { padding: 10px 12px 8px; }
+:root:root .appbody .chart-head { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 2px 4px 8px; min-height: 40px; }
+:root:root .appbody .tf { display: flex; gap: 2px; padding: 3px; background: var(--inset); border-radius: 12px; }
+:root:root .appbody .tf button { border: 0; background: none; box-shadow: none; padding: 4px 10px; border-radius: 10px; color: var(--muted); font: 500 12.5px var(--mono); cursor: pointer; }
+:root:root .appbody .tf button[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+:root:root .appbody .tf-icons button { display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; line-height: 0; }
+:root:root .appbody .ohlc { display: flex; gap: 4px 10px; flex-wrap: wrap; font: 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+:root:root .appbody .ohlc b { font-weight: 500; color: var(--text-2); }
+:root:root .appbody .chart-box { position: relative; height: 430px; }
+:root:root .appbody .chart-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
+:root:root .appbody .ch-note { margin: 8px 4px 2px; padding: 8px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); background: var(--inset); }
+:root:root .appbody .ch-legend { display: flex; gap: 6px 18px; flex-wrap: wrap; padding: 6px 4px 2px; font-size: 12px; color: var(--muted); }
+:root:root .appbody .ch-legend i { display: inline-block; width: 18px; margin-right: 6px; vertical-align: middle; border-top: 2px dashed var(--accent); }
+:root:root .appbody .ch-legend i.s { border-color: var(--amber); }
+
+/* Pool depth */
+:root:root .appbody .depth { padding: 14px 0 10px; }
+:root:root .appbody .depth h2 { margin: 0 14px 8px; font: 600 14px var(--sans); letter-spacing: 0; }
+:root:root .appbody #dp { width: 100%; border-collapse: collapse; font: 12.5px var(--mono); font-variant-numeric: tabular-nums; }
+:root:root .appbody #dp th { padding: 4px 14px 6px 0; text-align: right; font: 400 11.5px var(--sans); color: var(--muted); border: 0; }
+:root:root .appbody #dp th:first-child, :root:root .appbody #dp td:first-child { text-align: left; padding-left: 14px; }
+:root:root .appbody #dp td { position: relative; padding: 5px 14px 5px 0; text-align: right; border: 0; white-space: nowrap; }
+:root:root .appbody #dp td:nth-child(2) { color: var(--muted); }
+:root:root .appbody #dp tr[data-px] { cursor: pointer; }
+:root:root .appbody #dp tr[data-px]:hover td, :root:root .appbody #dp tr[data-px]:focus-visible td { background: var(--inset); }
+:root:root .appbody #dp .bar { position: absolute; right: 0; top: 2px; bottom: 2px; height: auto; border-radius: 3px 0 0 3px; opacity: 0.16; pointer-events: none; }
+:root:root .appbody #dp .dp-a .bar { background: var(--down); }
+:root:root .appbody #dp .dp-b .bar { background: var(--ok); }
+:root:root .appbody #dp .dp-a td:first-child { color: var(--down); }
+:root:root .appbody #dp .dp-b td:first-child { color: var(--ok); }
+:root:root .appbody #dp .mid td { padding: 9px 14px; text-align: left; font: 500 16px var(--mono); border-block: 1px solid var(--line); }
+:root:root .appbody #dp .mid small { margin-left: 8px; font: 12px var(--sans); color: var(--muted); }
+
+/* Right column: buy / sell switch, order card, vault summary */
+:root:root .appbody .sidesw { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); border-radius: 16px; }
+:root:root .appbody.xmarket .sidesw { display: none; }
+:root:root .appbody .sidesw a { padding: 9px; border-radius: 12px; text-align: center; font-weight: 600; color: var(--muted); text-decoration: none; }
+:root:root .appbody .sidesw a:hover { color: var(--text); }
+:root:root .appbody .sidesw a.b[aria-current] { color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 45%, transparent); }
+:root:root .appbody .sidesw a.s[aria-current] { color: var(--down); background: color-mix(in srgb, var(--down) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--down) 45%, transparent); }
+:root:root .appbody .tradeview .ticket { border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line) !important; }
+:root:root .appbody .tradeview .box { border-radius: 16px; }
+:root:root .appbody .vaultcard { padding: 14px 16px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+:root:root .appbody .vaultcard .overview-head { margin-bottom: 8px; gap: 8px; }
+:root:root .appbody .vaultcard h2 { margin: 0; font: 600 14px var(--sans); letter-spacing: 0; }
+:root:root .appbody .vaultcard .vault-chip { padding: 3px 4px 3px 10px; font-size: 12.5px; }
+:root:root .appbody .vaultcard .vault-chip:has(> span:empty) { display: none; }
+:root:root .appbody .vaultcard .stats { grid-template-columns: minmax(0, 1fr) !important; justify-content: stretch; }
+:root:root .appbody .vaultcard .tile { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 0; margin: 0; border: 0; border-top: 1px solid var(--line); }
+:root:root .appbody .vaultcard .tile:first-child { border-top: 0; }
+:root:root .appbody .vaultcard .tile b { font: 500 14px var(--mono) !important; letter-spacing: 0; }
+:root:root .appbody .vaultcard .tile small { font-size: 12px; }
+:root:root .appbody .vaultcard .alloc { margin-top: 10px; }
+:root:root .appbody .tradeview .novault { display: grid; gap: 12px; padding: 0; background: none; box-shadow: none !important; }
+:root:root .appbody .tradeview .novault[hidden] { display: none; }
+:root:root .appbody .tradeview .novault h2 { font-size: 15px; }
+
+/* Bottom card: orders / history / summary tabs */
+:root:root .appbody .tradeview .deck > .tcard { padding: 4px 0 12px; }
+:root:root .appbody .ttabs { display: flex; gap: 24px; padding: 8px 18px 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+:root:root .appbody .ttabs button, :root:root .appbody .ttabs .solo { flex: none; padding: 8px 0 11px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; box-shadow: none; font: 500 14px var(--sans); color: var(--muted); white-space: nowrap; cursor: pointer; }
+:root:root .appbody .ttabs button[aria-selected="true"], :root:root .appbody .ttabs .solo { color: var(--text); border-bottom-color: var(--accent); }
+:root:root .appbody .ttabs .solo { cursor: default; }
+:root:root .appbody .tcard > [data-pane], :root:root .appbody .tcard > #sv-orders { padding: 8px 18px 0; }
+:root:root .appbody .tcard .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 4px 0 2px; margin: 0; border: 0; }
+
+/* Portfolio */
+:root:root .appbody .pf { display: grid; gap: 14px; min-width: 0; }
+:root:root .appbody .pf-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+:root:root .appbody .pf-kpi, :root:root .appbody .pf-card, :root:root .appbody .pf-empty { min-width: 0; padding: 16px 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); border-radius: 16px; }
+:root:root .appbody .pf-kpi { display: grid; gap: 3px; }
+:root:root .appbody .pf-kpi span, :root:root .appbody .pf-kpi > small { font-size: 12.5px; color: var(--muted); }
+:root:root .appbody .pf-kpi b { font: 500 24px/1.2 var(--mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+:root:root .appbody .pf-kpi b small { font: 400 13px var(--sans); color: var(--muted); letter-spacing: 0; }
+:root:root .appbody .pf-card { padding: 16px 0 8px; }
+:root:root .appbody .pf-card h2 { margin: 0 18px 6px; font: 600 15px var(--sans); letter-spacing: 0; }
+:root:root .appbody .pf-card > p { margin: 8px 18px; }
+:root:root .appbody .pf-t { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 13.5px; }
+:root:root .appbody .pf-t th { padding: 8px 18px 6px; text-align: left; font-weight: 400; font-size: 12px; color: var(--muted); white-space: nowrap; border: 0; }
+:root:root .appbody .pf-t td { padding: 11px 18px; border: 0; border-top: 1px solid var(--line); white-space: nowrap; }
+:root:root .appbody .pf-t .num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+:root:root .appbody .pf-asset { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+:root:root .appbody .pf-t .tag.buy { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+:root:root .appbody .pf-t .tag.sell { color: var(--down); background: color-mix(in srgb, var(--down) 13%, transparent); }
+:root:root .appbody .pf-empty { display: grid; gap: 14px; justify-items: start; max-width: 560px; }
+:root:root .appbody .pf-empty p { margin: 0; color: var(--text-2); }
+
+@media (max-width: 1320px) {
+  :root:root .appbody .tstage { grid-template-columns: minmax(0, 1fr); }
+  :root:root .appbody .depth { max-width: none; }
+}
+@media (max-width: 960px) {
+  :root:root .appbody .tradeview .cols { grid-template-columns: minmax(0, 1fr) !important; grid-template-areas: "stage" "side" "deck" !important; }
+  :root:root .appbody .chart-box { height: 310px; }
+  :root:root .appbody .tb-earn { margin-left: 0; }
+  :root:root .appbody .tb-px b { font-size: 22px; }
+  :root:root .appbody .tbar { gap: 10px 22px; padding: 12px 14px; }
+}
+:root:root .appbody .pf, :root:root .appbody .pfpage { grid-template-columns: minmax(0, 1fr); }
+:root:root .appbody .pf-card .table-wrap { overflow-x: auto; }
+
+/* 16) Order types (Limit / Market / Scaled) and the Balance / Deposit / Withdraw tabs of the vault card */
+:root:root .appbody .ticket[data-otype="limit"] .sc-only,
+:root:root .appbody .ticket[data-otype="market"] .sc-only,
+:root:root .appbody .ticket[data-otype="scaled"] .lim-only { display: none !important; }
+:root:root .appbody.xmarket #tk-sell [data-ot="market"] { display: none; }
+:root:root .appbody .tradeview .ticket .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin-bottom: 8px; border-radius: 12px; background: var(--inset); }
+:root:root .appbody.xmarket #tk-sell .tabs { grid-template-columns: repeat(2, 1fr); }
+:root:root .appbody .tradeview .ticket .tabs button { padding: 8px 6px; border-radius: 12px; text-align: center; }
+:root:root .appbody .tradeview .ticket .tabs button[aria-selected="true"] { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+:root:root .appbody .tradeview .ticket .novault { padding: 10px 8px 8px; }
+:root:root .appbody .stepper { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); }
+:root:root .appbody .stepper button { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); font: 500 16px/1 var(--mono); cursor: pointer; }
+:root:root .appbody .stepper button:hover { color: var(--accent); }
+:root:root .appbody .stepper input { width: 38px; padding: 0; border: 0; background: none; box-shadow: none; text-align: center; font: 500 15px var(--mono); color: var(--text); outline: none; }
+:root:root .appbody .sc-only .fine { margin: 8px 2px 0; }
+:root:root .appbody .ladder-preview { border-radius: 12px; background: var(--inset); }
+:root:root .appbody .ladder-preview div { grid-template-columns: 18px auto 1fr auto; }
+:root:root .appbody .mkt { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+:root:root .appbody .mkt .swap-top { display: grid; gap: 8px; padding: 4px 6px 2px; }
+:root:root .appbody .mkt-title { font: 600 14px var(--sans); }
+:root:root .appbody .mkt .swap-arrow { margin: -14px auto; position: relative; z-index: 1; }
+:root:root .appbody .mkt .swap-info, :root:root .appbody .mkt .fine, :root:root .appbody .mkt .lp-note { margin-inline: 6px; }
+:root:root .appbody .mkt .lp-note:empty { display: none; }
+:root:root .appbody .vtabs { display: flex; gap: 18px; margin: 2px 0 6px; border-bottom: 1px solid var(--line); }
+:root:root .appbody .vtabs button { padding: 6px 0 9px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; box-shadow: none; font: 500 13.5px var(--sans); color: var(--muted); cursor: pointer; }
+:root:root .appbody .vtabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+:root:root .appbody .vaultcard [data-pane] .box { margin-top: 8px; }
+:root:root .appbody .chips.pct { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+:root:root .appbody .chips.pct button { padding: 5px 0; text-align: center; font-family: var(--mono); }
+:root:root .appbody .box-top #market, :root:root .appbody .box-top #sv-mkt { font-size: inherit; }
+:root:root .appbody .box:has(> .chips.pct) { padding-bottom: 20px; }
+:root:root .appbody .box-top #market, :root:root .appbody .box-top #sv-mkt { white-space: nowrap; flex: none; }
+:root:root .appbody .tp-box { margin-top: 10px; }
+:root:root .appbody .tp-box[hidden] { display: none; }
+:root:root .appbody .tp-box input.big { font-size: 22px; }
+
+/* 17) Order form, exchange layout: dropdown type selector, compact fields, dotted percentage line, colored Buy / Sell button */
+:root:root .appbody .otsel { display: block; margin: 2px 0 8px; }
+:root:root .appbody .otsel select { width: 100%; appearance: none; -webkit-appearance: none; padding: 12px 38px 12px 14px; border: 0; border-radius: 12px; font: 600 15px var(--sans); color: var(--text); cursor: pointer; background-color: var(--inset);
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 20px) 54%, calc(100% - 14px) 54%; background-size: 6px 6px; background-repeat: no-repeat; }
+:root:root .appbody .avrow, :root:root .appbody .maxrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 2px 6px 8px; font-size: 13.5px; color: var(--muted); }
+:root:root .appbody .avval { display: inline-flex; align-items: center; gap: 8px; }
+:root:root .appbody .avval .link { font: 500 13.5px var(--mono); color: var(--text); text-decoration: none; }
+:root:root .appbody .plus { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: inset 0 0 0 1.5px var(--text-2); color: var(--text); font: 500 15px/1 var(--mono); cursor: pointer; }
+:root:root .appbody .plus:hover { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
+:root:root .appbody .maxrow { margin: 8px 0 2px; padding: 9px 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line-2); font-size: 12.5px; }
+:root:root .appbody .maxrow b { font: 500 12.5px var(--mono); color: var(--text); }
+:root:root .appbody .tradeview .ticket .box { padding: 9px 14px 10px; margin-top: 8px; border-radius: 12px; }
+:root:root .appbody .tradeview .ticket .box:has(> .chips.pct) { padding-bottom: 10px; }
+:root:root .appbody .tradeview .ticket .box-top { font-size: 12px; margin-bottom: 0; }
+:root:root .appbody .tradeview .ticket input.big { font: 500 18px var(--mono); letter-spacing: -0.01em; padding: 2px 0 0; }
+:root:root .appbody .tradeview .ticket input.big[readonly] { color: var(--text-2); }
+:root:root .appbody .tradeview .ticket .unit { font: 600 15px var(--sans); color: var(--text); }
+:root:root .appbody .tradeview .ticket .swap-arrow { display: none; }
+:root:root .appbody .tradeview #gauge { display: none !important; }
+/* Percentage: a line with five dots (0 / 25 / 50 / 75 / 100) */
+:root:root .appbody .chips.pct { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 0; margin: 14px 8px 8px; }
+:root:root .appbody .chips.pct::before { content: ""; position: absolute; left: 6px; right: 6px; top: 50%; height: 2px; margin-top: -1px; background: var(--line-2); }
+:root:root .appbody .chips.pct button { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; font-size: 0; background: var(--card); box-shadow: inset 0 0 0 2px var(--line-2); cursor: pointer; }
+:root:root .appbody .chips.pct button::after { content: ""; position: absolute; inset: -8px; }
+:root:root .appbody .chips.pct button:hover { box-shadow: inset 0 0 0 2px var(--text-2); }
+:root:root .appbody .chips.pct button[aria-pressed="true"] { background: var(--text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 25%, transparent); }
+:root:root .appbody .chips.pct button:has(~ button[aria-pressed="true"]) { background: var(--text-2); box-shadow: none; }
+:root:root .appbody .mkt .chips.pct { margin: 12px 8px 2px; }
+/* Take profit */
+:root:root .appbody .chk { display: flex; align-items: center; gap: 10px; margin: 10px 6px 0; font-size: 14px; color: var(--text); cursor: pointer; }
+:root:root .appbody .chk input { width: 18px; height: 18px; margin: 0; accent-color: var(--cta); }
+:root:root .appbody #autosell-row:not(.open) .tp-box { display: none; }
+:root:root .appbody #autosell-row[hidden] { display: none; }
+:root:root .appbody .tp-box input.big { font-size: 18px; }
+/* Preview: starts closed */
+:root:root .appbody details.preview { margin-top: 10px; padding: 10px 14px; border-radius: 12px; }
+:root:root .appbody details.preview > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; margin: 0; font-size: 13px; }
+:root:root .appbody details.preview > summary::-webkit-details-marker { display: none; }
+:root:root .appbody details.preview > summary::after { content: "+"; font: 16px var(--mono); color: var(--muted); }
+:root:root .appbody details.preview[open] > summary::after { content: "−"; }
+:root:root .appbody details.preview[hidden] { display: none; }
+/* Buy / Sell button */
+:root:root .appbody .btn.primary.go-buy { background: #12a06c !important; box-shadow: none !important; border-radius: 10px; margin-top: 12px; }
+:root:root .appbody .btn.primary.go-buy:hover { background: #0e8a5d !important; }
+:root:root .appbody .btn.primary.go-sell { background: #e5384f !important; box-shadow: none !important; border-radius: 10px; margin-top: 12px; }
+:root:root .appbody .btn.primary.go-sell:hover { background: #cc2c42 !important; }
+
+/* 18) Chart: line / candle switch, zoom, a taller canvas */
+:root:root .appbody .chart-box { height: 470px; }
+:root:root .appbody .chart-box canvas { cursor: crosshair; touch-action: pan-y; }
+:root:root .appbody .chart-head { gap: 8px 12px; }
+:root:root .appbody .ch-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+:root:root .appbody .ch-btn { padding: 5px 11px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font: 500 12.5px var(--sans); cursor: pointer; }
+:root:root .appbody .ch-btn[hidden] { display: none; }
+:root:root .appbody #ch-zoom button { width: 28px; padding: 4px 0; font-size: 14px; }
+:root:root .appbody .ohlc { font-size: 12.5px; align-items: baseline; }
+:root:root .appbody .ohlc b { font-size: 13px; color: var(--text); }
+@media (max-width: 960px) { :root:root .appbody .chart-box { height: 330px; } :root:root .appbody .ch-tools { margin-left: 0; } }
+:root:root .appbody .chart-head .ohlc { order: 3; flex-basis: 100%; min-height: 18px; }
+
+/* 19) Vault cards (balance, deposit, withdraw) only on the Portfolio page */
+:root:root .appbody .pf-vaults { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px; align-items: start; }
+:root:root .appbody .pf-vaults:not(:has(> .vaultcard:not([hidden]))) { display: none; }
+:root:root .appbody .vaultcard .box { margin-top: 8px; border-radius: 12px; }
+:root:root .appbody .vaultcard [data-pane] > .btn { margin-top: 10px; }
+
+/* 20. Stale page warning and the old-vault note on Portfolio */
+.stale { position: sticky; top: 0; z-index: 200; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; padding: 12px 16px; font-size: 14px; line-height: 1.45; color: var(--text); background: var(--surface); box-shadow: inset 0 -1px 0 var(--line), inset 0 3px 0 var(--accent); }
+.stale .btn { padding: 8px 16px; }
+.pf-old { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin: 0 0 16px; padding: 14px 18px; border-radius: 16px; font-size: 14px; line-height: 1.5; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 0 var(--accent); }
+.pf-old span { flex: 1 1 320px; min-width: 0; }
+
+/* 21. Version 7: the "keep the output in the vault" option is shown only with a single vault */
+.keeprow { display: none; margin: 10px 0 2px; font-size: 13px; }
+body.v7 .keeprow { display: flex; }
+body.xmarket .keeprow { display: none; }
+
+/* 22. Lend & Borrow: amounts per asset */
+.lp-break { display: block; margin-top: 6px; font-size: 12.5px; line-height: 1.45; color: var(--muted, #8b94a7); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lp-break:empty { display: none; }
+.lp-usd { display: block; font-size: 12px; }
+.lp-markets, #lp-markets { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.lp-markets table td small.muted { display: inline; font-size: 12px; }
+
+/* 12) The home page's frame around the app: the same flat ground, the same bar (72px, logo left, the app's pages as
+   plain links in the middle, actions right), and content that fills the window up to 1600px with the same gutters.
+   Layout only; nothing here changes what the app does. */
+:root:root body.appbody { --app-gut: clamp(14px, 5.5vw, 80px); background: var(--bg) !important; }
+:root:root body.appbody > header.top { position: sticky; top: 0; z-index: 40; box-sizing: border-box; height: 72px; max-width: none; margin: 0; padding: 0 max(var(--app-gut), calc((100% - 1600px) / 2)); flex-wrap: nowrap; background: var(--bg); border-bottom: 1px solid var(--line); }
+:root:root body.appbody .shell { box-sizing: border-box; max-width: none; width: min(100% - 2 * var(--app-gut), 1600px); padding-left: 0; padding-right: 0; }
+:root:root body.appbody > footer.bottom { box-sizing: border-box; max-width: none; width: min(100% - 2 * var(--app-gut), 1600px); padding-left: 0; padding-right: 0; }
+:root:root body.appbody .theme-toggle { width: 44px; height: 44px; border-radius: 10px; }
+:root:root body.appbody .top .btn { border-radius: 10px; }
+/* the app's pages: plain links with a line under the current one, as in the home page's bar */
+:root:root .appbody .appnav { gap: 28px; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+:root:root .appbody .appnav a { padding: 8px 0; border-radius: 0; background: none; color: var(--muted); font: 500 15px/1.2 var(--sans); }
+:root:root .appbody .appnav a:hover { color: var(--text); }
+:root:root .appbody .appnav a[aria-current="page"] { position: relative; background: none; color: var(--text); box-shadow: none; }
+/* the line under the current link is its own 2px bar: an inset shadow here left a stray thin vertical line next to
+   the link in some browsers (seen in the dark theme on a wide window) */
+:root:root .appbody .appnav a[aria-current="page"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--text); }
+@media (min-width: 1200px) {
+  /* on a wide window the links sit in the bar itself, centred */
+  :root:root .appbody .appnav { position: fixed; z-index: 41; top: 0; left: 0; right: 0; margin-inline: auto; width: fit-content; transform: none; height: 72px; align-items: center; max-width: none; }
+  :root:root .appbody .appnav a { height: 72px; padding: 0; display: inline-flex; align-items: center; }
+}
+/* flat surfaces: no colour wash behind the summary card */
+:root:root .appbody .overview { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+/* the split bar under a balance: a thin, quiet line (it was a thick bright band that pulled the eye from the numbers) */
+:root:root .appbody .alloc-bar { height: 4px; gap: 2px; border-radius: 2px; background: var(--line); }
+:root:root .appbody .alloc-bar span { border-radius: 2px; }
+:root:root .appbody .alloc-bar .a-free, :root:root .appbody .alloc-legend .a-free { background: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+
+/* 13) The app's surfaces. The page keeps the site's own ground (base.css --bg, light and dark); the app's panels
+   are white with grey fields on the light ground; on the dark one they are navy tints of the site's own ground
+   (#080d1a), a step or two lighter, so the panels sit on the page instead of standing out as grey blocks
+   (panels #0f1729, fields #0b1222, raised rows #141e33, lines #1c2840). */
+:root:root body.appbody { --bg-2: #eceef2; --line: #d9dce3; --card: #ffffff; --inset: #f1f2f5; }
+:root[data-theme="dark"]:root:root body.appbody { --bg-2: #0b1222; --surface: #0f1729; --surface-2: #141e33; --line: #1c2840; --line-2: #33415e; --text: #eef2f9; --text-2: #c6d0e1; --muted: #93a2bb; --card: #0f1729; --inset: #0b1222; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):root:root body.appbody { --bg-2: #0b1222; --surface: #0f1729; --surface-2: #141e33; --line: #1c2840; --line-2: #33415e; --text: #eef2f9; --text-2: #c6d0e1; --muted: #93a2bb; --card: #0f1729; --inset: #0b1222; }
+}
+
+/* 14) Trade layout: the price chart on the left with the order list under it, the order form on the right over
+       the full height. The pool depth table is not shown. */
+:root:root:root .appbody .tradeview .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 440px) !important; grid-template-areas: "stage side" "deck side" !important; grid-template-rows: auto 1fr !important; gap: 24px !important; align-items: start; }
+:root:root:root .appbody .tradeview .cols > .tslot { display: block !important; grid-area: stage; min-width: 0; }
+:root:root:root .appbody .tradeview .cols > .side { grid-area: side; width: auto; max-width: none; position: static; }
+:root:root:root .appbody .tradeview .cols > .deck { grid-area: deck; min-width: 0; }
+:root:root:root .appbody .tradeview .tslot .tstage { display: block !important; }
+:root:root:root .appbody .tradeview .tslot .tpanel.depth { display: none !important; }
+:root:root:root .appbody .tradeview .tslot .chartcard { width: auto; max-width: none; height: 100%; min-height: 560px; }
+@media (max-width: 1000px) {
+  :root:root:root .appbody .tradeview .cols { grid-template-columns: minmax(0, 1fr) !important; grid-template-areas: "side" "stage" "deck" !important; grid-template-rows: auto !important; }
+  :root:root:root .appbody .tradeview .tslot .chartcard { min-height: 0; }
+}
+
+/* 15) Take profit as a percentage: quick targets under the take profit price */
+:root:root .appbody .tp-pct { display: flex; gap: 6px; margin-top: 10px; }
+:root:root .appbody .tp-pct button { flex: 1 1 0; padding: 7px 0; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text-2); font: 500 13px var(--mono); cursor: pointer; }
+:root:root .appbody .tp-pct button:hover { border-color: var(--line-2); color: var(--text); }
+:root:root .appbody .tp-pct button[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
+:root:root .appbody .tp-pct .tp-own { flex: 1.3 1 0; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); font: 500 13px var(--mono); }
+:root:root .appbody .tp-pct .tp-own:focus-within { border-color: var(--accent); }
+:root:root .appbody .tp-pct .tp-own input { width: 100%; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; outline: none; box-shadow: none; text-align: right; }
+:root:root .appbody .tp-gain { margin: 8px 2px 0; color: var(--ok); }
+:root:root .appbody .tp-gain.bad { color: var(--err); }
+
+/* 16) Order type as tabs side by side (the drop-down is gone), and the share-of-balance line is a real slider:
+       any value from 0 to 100, the five dots are marks */
+:root:root .appbody .tradeview .ticket .otsel { display: none; }
+:root:root .appbody .tradeview .ticket > .tabs { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+:root:root .appbody .tradeview .ticket > .tabs button { border-radius: 10px; font-weight: 500; color: var(--muted); }
+:root:root .appbody .tradeview .ticket > .tabs button[aria-selected="true"] { color: var(--text); }
+:root:root .appbody .chips.pct { margin-bottom: 22px; }
+:root:root .appbody .chips.pct::after { content: ""; position: absolute; left: 6px; top: 50%; height: 2px; margin-top: -1px; width: calc((100% - 12px) * var(--p, 0) / 100); background: var(--text-2); }
+:root:root .appbody .chips.pct button { pointer-events: none; z-index: 1; }
+:root:root .appbody .chips.pct button.on { background: var(--text-2); box-shadow: none; }
+:root:root .appbody .chips.pct .pct-range { position: absolute; left: 0; top: 50%; z-index: 2; width: 100%; height: 28px; margin: -14px 0 0; padding: 0; border: 0; background: transparent; box-shadow: none; -webkit-appearance: none; appearance: none; cursor: pointer; }
+:root:root .appbody .chips.pct .pct-range::-webkit-slider-runnable-track { height: 28px; background: transparent; border: 0; }
+:root:root .appbody .chips.pct .pct-range::-moz-range-track { height: 28px; background: transparent; border: 0; }
+:root:root .appbody .chips.pct .pct-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: 6px; border: 0; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 25%, transparent); }
+:root:root .appbody .chips.pct .pct-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 25%, transparent); }
+:root:root .appbody .chips.pct .pct-range:focus-visible { outline: none; }
+:root:root .appbody .chips.pct .pct-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent); }
+:root:root .appbody .chips.pct .pct-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--accent); }
+:root:root .appbody .chips.pct .pct-out { position: absolute; top: 18px; left: calc(8px + (100% - 16px) * var(--p, 0) / 100); transform: translateX(-50%); font: 500 11.5px/1 var(--mono); color: var(--text-2); pointer-events: none; white-space: nowrap; }
+
+/* 17) DCA form and DCA rows in the order lists */
+:root:root .appbody .ticket .dca { display: grid; gap: 8px; padding-top: 4px; }
+:root:root .appbody .ticket .dca[hidden] { display: none; }
+:root:root .appbody .ticket .dca .box { margin: 0; }
+:root:root .appbody .ticket .dca .opt { color: var(--muted); font-weight: 400; }
+:root:root .appbody .ticket .dca .dca-av { font-size: 12.5px; color: var(--muted); }
+:root:root .appbody .ticket .dca .dca-unit { flex: none; width: auto; padding: 7px 10px; border: 0; border-radius: 10px; background: var(--card); color: var(--text); font: 500 14px var(--sans); box-shadow: inset 0 0 0 1px var(--line); }
+:root:root:root .appbody .ticket .dca dl.dca-sum { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 6px 2px 4px; }
+:root:root:root .appbody .ticket .dca dl.dca-sum > div { display: flex; width: 100%; justify-content: space-between; gap: 12px; font-size: 13.5px; }
+:root:root .appbody .ticket .dca .dca-sum dt { color: var(--muted); }
+:root:root .appbody .ticket .dca .dca-sum dd { margin: 0; font-family: var(--mono); color: var(--text); text-align: right; }
+:root:root .appbody .tag.dca { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+
+/* 18) The "Number of orders" stepper as one joined control, and an own value beside the slippage choices */
+:root:root:root .appbody .stepper { display: inline-grid; grid-template-columns: 32px 40px 32px; align-items: center; gap: 0; height: 36px; padding: 2px; border-radius: 999px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); }
+:root:root:root .appbody .stepper button { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--text-2); font: 400 18px/1 var(--sans); cursor: pointer; }
+:root:root:root .appbody .stepper button:hover { background: var(--card); color: var(--text); }
+:root:root:root .appbody .stepper button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+:root:root:root .appbody .stepper input { width: auto; min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; text-align: center; font: 500 15px var(--mono); color: var(--text); outline: none; }
+:root:root .appbody #slip-chips .slip-own { display: inline-flex; align-items: center; gap: 3px; width: 76px; padding: 0 8px; height: 26px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font: 500 12.5px var(--mono); }
+:root:root .appbody #slip-chips .slip-own:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
+:root:root .appbody #slip-chips .slip-own.on { box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); }
+:root:root .appbody #slip-chips .slip-own.bad { box-shadow: inset 0 0 0 1px var(--err); }
+:root:root .appbody #slip-chips .slip-own input { width: 100%; min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; outline: none; text-align: right; font: inherit; color: var(--text); }
+:root:root:root .appbody .mkt .chips.pct { margin-bottom: 22px; }
+:root:root .appbody #slip-chips .slip-save { padding: 0 8px; height: 26px; border: 0; border-radius: 10px; background: transparent; box-shadow: none; color: var(--accent); font: 500 12.5px var(--sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* 19) Market tab: the Rate / Minimum received / Route rows stay inside the card (values wrap instead of running
+       past the edge), and the Route value has a second, quieter line */
+:root:root:root .appbody .mkt .swap-info { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; align-items: start; width: auto; max-width: 100%; min-width: 0; box-sizing: border-box; margin: 14px 6px 0; }
+:root:root:root .appbody .mkt .swap-info dt { margin: 0; white-space: nowrap; color: var(--muted); font-size: 13.5px; }
+:root:root:root .appbody .mkt .swap-info dd { margin: 0; min-width: 0; text-align: right; white-space: normal; overflow-wrap: anywhere; font: 500 13.5px/1.35 var(--mono); color: var(--text); }
+:root:root:root .appbody .mkt .swap-info dd small { display: block; margin-top: 2px; font: 400 12px/1.3 var(--sans); color: var(--muted); }
+:root:root:root .appbody .tradeview .ticket .mkt-slot, :root:root:root .appbody .tradeview .ticket .mkt-slot > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+:root:root .appbody #slip-chips { flex-wrap: wrap; row-gap: 6px; }
+:root:root .appbody #slip-chips .slip-own { width: 66px; flex: none; }
+:root:root .appbody #slip-chips #slip-mine[hidden] { display: none; }
+
+/* 20) Market tab: a rate line that can be turned round, a route button that opens the shares by venue, the price
+       impact under the amount received */
+:root:root:root .appbody .mkt .swap-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); min-width: 0; }
+:root:root:root .appbody .mkt .swap-meta button { min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); font: 500 13px/1.3 var(--mono); cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root:root:root .appbody .mkt .swap-meta .swap-route { flex: none; color: var(--accent); font-family: var(--sans); text-align: right; }
+:root:root:root .appbody .mkt .swap-meta .swap-route::after { content: " ▾"; }
+:root:root:root .appbody .mkt .swap-meta .swap-route[aria-expanded="true"]::after { content: " ▴"; }
+:root:root:root .appbody .mkt .swap-meta button:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+:root:root:root .appbody .mkt .swap-meta button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+:root:root:root .appbody .mkt .swap-route-more { display: grid; gap: 6px; margin: 6px 0 0; padding: 10px 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+:root:root:root .appbody .mkt .swap-route-more[hidden] { display: none; }
+:root:root:root .appbody .mkt .swap-route-more > div { position: relative; display: flex; justify-content: space-between; gap: 12px; padding-bottom: 6px; font-size: 13px; color: var(--text-2); }
+:root:root:root .appbody .mkt .swap-route-more b { font: 500 13px var(--mono); color: var(--text); }
+:root:root:root .appbody .mkt .swap-route-more i { position: absolute; left: 0; bottom: 0; height: 2px; width: var(--w, 0%); background: var(--accent); border-radius: 1px; }
+:root:root:root .appbody .mkt .swap-impact { min-height: 16px; margin: 4px 2px 0; font: 400 12px/1.3 var(--mono); color: var(--muted); }
+:root:root:root .appbody .mkt .swap-impact.bad { color: var(--err); }
+
+/* 21) Nothing on the page has sharp corners: the radii above were doubled (cards 16px, fields 12px, small controls
+       10px). The few things that must stay tighter than that: */
+:root:root .appbody input[type="checkbox"] { border-radius: 6px; }
+:root:root:root .appbody .tradeview .ticket > .tabs { border-radius: 14px; padding: 4px; }
+:root:root:root .appbody .tradeview .ticket > .tabs button { border-radius: 10px; }
+:root:root .appbody .sidesw, :root:root .appbody .sidesw a { border-radius: 14px; }
+:root:root .appbody .chart-box, :root:root .appbody .chartcard { border-radius: 16px; }
+
+/* 22. Deposit box: opens on the page you are on */
+:root:root .depbox { width: min(420px, calc(100vw - 32px)); }
+:root:root .depbox .box { margin: 14px 0 4px; }
+:root:root .depbox .box-main { display: flex; align-items: center; gap: 10px; }
+:root:root .depbox .box-main input { flex: 1; min-width: 0; }
+
+/* 23) Trade page as a trading desk: the page uses the whole screen, panels sit close together, the chart takes all
+       the width that is left and the order form is a narrow column on the right. */
+:root:root:root body.appbody[data-view="vault"] .shell, :root:root:root body.appbody[data-view="sell"] .shell { width: auto; max-width: none; margin: 0; padding: 8px 8px 16px; gap: 8px; }
+:root:root:root .appbody .tradeview { display: grid; gap: 8px; }
+:root:root:root .appbody .tradeview[hidden] { display: none; }
+:root:root:root .appbody .tradeview .tbar { padding: 10px 18px; gap: 8px 34px; border-radius: 14px; margin: 0; }
+:root:root:root .appbody .tradeview .cols { grid-template-columns: minmax(0, 1fr) 372px !important; gap: 8px !important; grid-template-rows: auto auto !important; margin: 0; }
+:root:root:root .appbody .tradeview .tslot .chartcard { min-height: 0; height: auto; border-radius: 14px; }
+:root:root:root .appbody .tradeview .chart-box { height: max(420px, calc(100vh - 486px)); }
+:root:root:root .appbody .tradeview .cols > .side { display: flex; flex-direction: column; gap: 8px; align-self: stretch; }
+:root:root:root .appbody .tradeview .cols > .side > * { margin: 0; }
+:root:root:root .appbody .tradeview .cols > .side > .ticket { flex: 1; border-radius: 14px; }
+:root:root:root .appbody .tradeview .cols > .side > .panel, :root:root:root .appbody .tradeview .deck > .panel { border-radius: 14px; }
+:root:root:root .appbody .tradeview .deck > .tcard { min-height: 240px; }
+/* order types: plain tabs with a line under the chosen one */
+:root:root:root .appbody .tradeview .ticket > .tabs { background: none; box-shadow: none; border-radius: 0; padding: 0 4px; gap: 20px; display: flex; border-bottom: 1px solid var(--line); }
+:root:root:root .appbody .tradeview .ticket > .tabs button { flex: none; padding: 8px 0 10px; background: none; box-shadow: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-bottom: -1px; color: var(--muted); }
+:root:root:root .appbody .tradeview .ticket > .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); background: none; }
+/* account box under the order form */
+:root:root:root body.appbody[data-view="vault"] > header.top, :root:root:root body.appbody[data-view="sell"] > header.top { padding: 0 16px; }
+:root:root:root .appbody .tradeview section.panel.acct { display: block !important; padding: 14px 16px; }
+:root:root:root .appbody .acct h2 { margin: 0 0 10px; font-size: 15px; }
+:root:root:root .appbody .acct dl { margin: 0; display: grid !important; grid-template-columns: 1fr !important; gap: 9px; }
+:root:root:root .appbody .acct dl > div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+:root:root:root .appbody .acct dt { color: var(--muted); }
+:root:root:root .appbody .acct dd { margin: 0; font-family: var(--mono); letter-spacing: -0.02em; }
+@media (max-width: 1000px) {
+  :root:root:root .appbody .tradeview .cols { grid-template-columns: minmax(0, 1fr) !important; }
+  :root:root:root .appbody .tradeview .chart-box { height: 330px; }
+}
+
+/* 24) Trade page, wide window: orders and balances are real table rows (one line per order, a header on top)
+       instead of cards. On a narrow window the orders stay as cards. */
+:root:root:root .appbody .bal-table { overflow-x: auto; }
+:root:root:root .appbody .bal-table table { width: 100%; border-collapse: collapse; }
+:root:root:root .appbody .bal-table th, :root:root:root .appbody .bal-table td { padding: 10px 12px; text-align: right; border-bottom: 1px solid var(--line); font-size: 13px; white-space: nowrap; }
+:root:root:root .appbody .bal-table th { font-weight: 500; font-size: 12px; color: var(--muted); }
+:root:root:root .appbody .bal-table td { font-family: var(--mono); letter-spacing: -0.02em; }
+:root:root:root .appbody .bal-table th:first-child, :root:root:root .appbody .bal-table td:first-child { text-align: left; font-family: var(--sans); font-weight: 600; }
+@media (min-width: 1001px) {
+  :root:root:root .appbody .tradeview #orders table, :root:root:root .appbody .tradeview #sv-orders table { display: table; width: 100%; border-collapse: collapse; }
+  :root:root:root .appbody .tradeview #orders thead, :root:root:root .appbody .tradeview #sv-orders thead { display: table-header-group; }
+  :root:root:root .appbody .tradeview #orders tbody, :root:root:root .appbody .tradeview #sv-orders tbody { display: table-row-group; }
+  :root:root:root .appbody .tradeview #orders tr, :root:root:root .appbody .tradeview #sv-orders tr { display: table-row; padding: 0; margin: 0; background: none; box-shadow: none; border-radius: 0; opacity: 1; }
+  :root:root:root .appbody .tradeview #orders[data-show="open"] tr.is-done { display: none; }
+  :root:root:root .appbody .tradeview #orders th, :root:root:root .appbody .tradeview #sv-orders th { padding: 8px 12px; text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); white-space: nowrap; border-bottom: 1px solid var(--line); }
+  :root:root:root .appbody .tradeview #orders td:nth-child(n), :root:root:root .appbody .tradeview #sv-orders td:nth-child(n) { display: table-cell; padding: 10px 12px; border-bottom: 1px solid var(--line); font: 13px var(--mono); letter-spacing: -0.02em; color: var(--text); vertical-align: middle; white-space: nowrap; overflow: visible; }
+  :root:root:root .appbody .tradeview #orders td:nth-child(n)::before, :root:root:root .appbody .tradeview #sv-orders td:nth-child(n)::before { content: none; }
+  :root:root:root .appbody .tradeview #orders td:nth-child(1), :root:root:root .appbody .tradeview #sv-orders td:nth-child(1) { color: var(--muted); }
+  :root:root:root .appbody .tradeview #orders td .bar, :root:root:root .appbody .tradeview #sv-orders td .bar { display: inline-block; vertical-align: middle; width: 48px; margin: 0 8px 0 0; }
+  :root:root:root .appbody .tradeview #orders td:last-child, :root:root:root .appbody .tradeview #sv-orders td:last-child { text-align: right; }
+  :root:root:root .appbody .tradeview #orders td:last-child button, :root:root:root .appbody .tradeview #sv-orders td:last-child button { margin-left: 6px; }
+  :root:root:root .appbody .tradeview #orders tr.is-done td:nth-child(n), :root:root:root .appbody .tradeview #sv-orders tr.is-done td:nth-child(n) { color: var(--text-2); }
+}
+
+/* 25) Portfolio: USDC on the left; the coins the vault holds stacked on the right (a coin that is not held is not
+       shown at all); the "keep my orders" box in the move dialog */
+:root:root:root .appbody .pf-vaults { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+:root:root:root .appbody .pf-side { display: grid; gap: 14px; min-width: 0; align-content: start; }
+:root:root:root .appbody .pf-side:not(:has(.vaultcard)) { display: none; }
+:root:root:root .appbody .pf-others { display: grid; gap: 14px; }
+:root:root:root .appbody .pf-others:empty { display: none; }
+:root:root:root .appbody.pf-nobase .pf-side > .vaultcard.sv-only { display: none !important; }
+:root:root:root .appbody.pf-nobase .pf-side:not(:has(.pf-mini)) { display: none; }
+:root:root:root .appbody .pf-mini { display: block; }
+:root:root:root .appbody .pf-mini .overview-head { display: flex; justify-content: space-between; align-items: center; }
+:root:root:root .appbody .pf-mini .overview-head a, :root:root:root .appbody .pf-mini .more { font-size: 13px; color: var(--accent); }
+:root:root:root .appbody .pf-mini .more { display: inline-block; margin-top: 8px; }
+@media (max-width: 800px) { :root:root:root .appbody .pf-vaults { grid-template-columns: minmax(0, 1fr); } }
+:root:root .appbody .mv-keep { display: flex; align-items: flex-start; gap: 8px; text-align: left; cursor: pointer; }
+:root:root .appbody .mv-keep input { margin-top: 3px; flex: none; }
+
+/* 26) Orders have no end date: the "Expires" column is not shown anywhere */
+:root:root:root .appbody #orders th:nth-child(7), :root:root:root .appbody #sv-orders th:nth-child(7),
+:root:root:root .appbody #orders td:nth-child(7), :root:root:root .appbody #sv-orders td:nth-child(7),
+:root:root:root .appbody .tradeview #orders td:nth-child(7), :root:root:root .appbody .tradeview #sv-orders td:nth-child(7) { display: none !important; }
+
+/* 27) Portfolio as a compact desk: a narrow centred column, small boxes on top (value, interest, summary), one table
+       below with tabs (balances, open orders), actions in the page head. Deposit and withdraw open in a box; the
+       old vault cards stay in the page only as the hidden machinery behind that box. */
+:root:root:root body.appbody[data-view="portfolio"] .shell { width: min(100% - 32px, 1280px); max-width: 1280px; gap: 10px; }
+:root:root:root .appbody .pfpage { gap: 8px; }
+:root:root:root .appbody .pfpage .pf-vaults { display: none !important; }
+:root:root:root .appbody .pfpage .lend-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 6px 0; padding: 0; }
+:root:root:root .appbody .pfpage .lend-head h1 { margin: 0; font-size: 28px; }
+:root:root:root .appbody .pf-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+:root:root:root .appbody .pf-acts button { padding: 7px 14px; border-radius: 10px; border: 0; background: none; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--accent); font: 500 12.5px var(--sans); cursor: pointer; }
+:root:root:root .appbody .pf-acts button.pri { background: var(--accent); box-shadow: none; color: var(--accent-ink); font-weight: 600; }
+:root:root:root .appbody .pf-acts button[hidden] { display: none; }
+:root:root:root .appbody .pf-box { background: var(--card); border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); min-width: 0; }
+:root:root:root .appbody .pf-top { display: grid; gap: 8px; grid-template-columns: minmax(0, 250px) minmax(0, 270px) minmax(0, 1fr); }
+:root:root:root .appbody .pf-top .pf-kpis { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); margin: 0; }
+:root:root:root .appbody .pf-top .pf-kpi { padding: 12px 14px; display: block; }
+:root:root:root .appbody .pf-top .pf-kpi > span { display: block; color: var(--muted); font-size: 12.5px; }
+:root:root:root .appbody .pf-top .pf-kpi > b { display: block; margin: 5px 0; font: 500 23px/1.3 var(--sans); letter-spacing: -0.01em; }
+:root:root:root .appbody .pf-top .pf-kpi > b small { font-size: 13px; color: var(--muted); font-weight: 400; }
+:root:root:root .appbody .pf-top .pf-kpi > small { display: block; font-size: 12px; color: var(--muted); }
+:root:root:root .appbody .pf-top .pf-kpi a, :root:root:root .appbody .pf-top .pf-kpi .link { color: var(--accent); font-size: 12px; }
+:root:root:root .appbody .pf-sum-head { display: flex; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+:root:root:root .appbody .pf-sum dl { margin: 0; padding: 10px 14px 12px; display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 8px; }
+:root:root:root .appbody .pf-sum dl > div { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; }
+:root:root:root .appbody .pf-sum dt { color: var(--muted); }
+:root:root:root .appbody .pf-sum dd { margin: 0; font-family: var(--mono); letter-spacing: -0.02em; }
+:root:root:root .appbody .pf-sum dd .muted { font-family: var(--sans); }
+:root:root:root .appbody .pf-deck { padding: 0; overflow: hidden; }
+:root:root:root .appbody .pf-tabs { display: flex; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+:root:root:root .appbody .pf-tabs button { flex: none; padding: 10px 10px 9px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-bottom: -1px; background: none; box-shadow: none; color: var(--muted); font: 500 12.5px var(--sans); cursor: pointer; }
+:root:root:root .appbody .pf-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+:root:root:root .appbody .pf-deck .pf-t { width: 100%; border-collapse: collapse; }
+:root:root:root .appbody .pf-deck .pf-t th { padding: 9px 14px 5px; font-weight: 400; font-size: 12px; color: var(--muted); white-space: nowrap; text-align: left; border: 0; background: none; }
+:root:root:root .appbody .pf-deck .pf-t td { padding: 8px 14px; font-size: 12.5px; border: 0; border-top: 1px solid var(--line); white-space: nowrap; }
+:root:root:root .appbody .pf-deck .pf-t th.num, :root:root:root .appbody .pf-deck .pf-t td.num { text-align: right; font-family: var(--mono); }
+:root:root:root .appbody .pf-deck .pf-t th.num { font-family: var(--sans); }
+:root:root:root .appbody .pf-deck .pf-asset { font-weight: 600; }
+:root:root:root .appbody .pf-row-acts { text-align: right; }
+:root:root:root .appbody .pf-row-acts .link, :root:root:root .appbody .pf-row-acts a { margin-left: 12px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--accent); font: 500 12.5px var(--sans); text-decoration: none; cursor: pointer; }
+:root:root:root .appbody .pf-none { padding: 16px 14px; margin: 0; font-size: 13px; }
+:root:root:root .appbody .pfpage > .pf > .fine { font-size: 12px; margin: 8px 2px 0; }
+:root:root:root .appbody .depbox-coins { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+:root:root:root .appbody .depbox-coins:empty { display: none; }
+@media (max-width: 760px) { :root:root:root .appbody .pf-top { grid-template-columns: minmax(0, 1fr); } }
+
+/* 28) Portfolio: value chart, DCA tab, and the slim "earlier vault" line */
+:root:root:root .appbody .pf-chart { display: flex; flex-direction: column; overflow: hidden; }
+:root:root:root .appbody .pf-chart-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding-right: 8px; }
+:root:root:root .appbody .pf-chart-head .pf-tabs { border-bottom: 0; }
+:root:root:root .appbody .pf-ranges { display: flex; gap: 2px; }
+:root:root:root .appbody .pf-ranges button { padding: 3px 7px; border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--muted); font: 500 11.5px var(--sans); cursor: pointer; }
+:root:root:root .appbody .pf-ranges button[aria-pressed="true"] { background: var(--line); color: var(--text); }
+:root:root:root .appbody .pf-chart svg { display: block; width: 100%; flex: 1; min-height: 150px; }
+:root:root:root .appbody .pf-chart svg .g { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+:root:root:root .appbody .pf-chart svg .l { fill: none; stroke: var(--accent); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+:root:root:root .appbody .pf-chart svg .a { fill: var(--accent); opacity: 0.08; stroke: none; }
+:root:root:root .appbody .pf-chart svg text { fill: var(--muted); font: 10px var(--mono); }
+:root:root:root .appbody .pf-chart-note { margin: 0; padding: 0 14px 9px; font-size: 11.5px; color: var(--muted); }
+:root:root:root .appbody .pf-movenote { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; }
+:root:root:root .appbody .pf-movenote span { flex: 1; min-width: 0; color: var(--text-2); }
+:root:root:root .appbody .pf-movenote .link, :root:root:root .appbody #pf-move-link .link { padding: 0; border: 0; background: none; box-shadow: none; color: var(--accent); font: 500 12.5px var(--sans); cursor: pointer; }
+:root:root:root .appbody .pf-movenote [data-x] { color: var(--muted); }
+:root:root:root .appbody #pf-move-link { font-size: 12px; margin: 0 2px; }
+:root:root:root .appbody #pf-move-link[hidden] { display: none; }
+@media (max-width: 900px) { :root:root:root .appbody .pf-top { grid-template-columns: minmax(0, 1fr); } }
+
+/* 29) Portfolio, one size up: wider column, larger type and roomier boxes (no pattern behind the page) */
+:root:root:root .appbody .pfpage, :root:root:root .appbody .pf-top, :root:root:root .appbody .pf-top .pf-kpis { gap: 10px; }
+:root:root:root .appbody .pf-top { grid-template-columns: minmax(0, 300px) minmax(0, 330px) minmax(0, 1fr); }
+:root:root:root .appbody .pfpage .lend-head h1 { font-size: 32px; }
+:root:root:root .appbody .pf-acts button { padding: 9px 18px; font-size: 14px; }
+:root:root:root .appbody .pf-box { border-radius: 14px; }
+:root:root:root .appbody .pf-top .pf-kpi { padding: 16px 18px; }
+:root:root:root .appbody .pf-top .pf-kpi > span { font-size: 14px; }
+:root:root:root .appbody .pf-top .pf-kpi > b { font-size: 28px; margin: 7px 0; }
+:root:root:root .appbody .pf-top .pf-kpi > b small { font-size: 15px; }
+:root:root:root .appbody .pf-top .pf-kpi > small, :root:root:root .appbody .pf-top .pf-kpi a, :root:root:root .appbody .pf-top .pf-kpi .link { font-size: 13px; }
+:root:root:root .appbody .pf-sum-head { padding: 13px 18px; font-size: 14px; }
+:root:root:root .appbody .pf-sum dl { padding: 14px 18px 16px; gap: 11px; }
+:root:root:root .appbody .pf-sum dl > div { font-size: 14px; }
+:root:root:root .appbody .pf-tabs button { padding: 13px 14px 12px; font-size: 14px; }
+:root:root:root .appbody .pf-ranges button { padding: 4px 9px; font-size: 12.5px; }
+:root:root:root .appbody .pf-chart svg { min-height: 200px; }
+:root:root:root .appbody .pf-chart svg text { font-size: 9px; }
+:root:root:root .appbody .pf-deck .pf-t th { padding: 12px 18px 7px; font-size: 13px; }
+:root:root:root .appbody .pf-deck .pf-t td { padding: 12px 18px; font-size: 14px; }
+:root:root:root .appbody .pf-row-acts .link, :root:root:root .appbody .pf-row-acts a { font-size: 14px; margin-left: 16px; }
+:root:root:root .appbody .pf-movenote { padding: 11px 18px; font-size: 14px; border-radius: 14px; }
+:root:root:root .appbody .pf-movenote .link, :root:root:root .appbody #pf-move-link .link { font-size: 14px; }
+:root:root:root .appbody .pf-none { padding: 20px 18px; font-size: 14px; }
+:root:root:root .appbody .pfpage > .pf > .fine, :root:root:root .appbody #pf-move-link { font-size: 13px; }
+:root:root:root .appbody .pf-chart-note { padding: 0 18px 11px; font-size: 12.5px; }
+@media (max-width: 900px) { :root:root:root .appbody .pf-top { grid-template-columns: minmax(0, 1fr); } }
+
+/* 30) "Iora was updated" notice: a small card at the bottom right instead of a bar across the top */
+:root:root .stale { position: fixed; top: auto; left: auto; right: 20px; bottom: 20px; z-index: 200; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 16px; width: auto; max-width: min(420px, calc(100vw - 24px)); padding: 12px 12px 12px 16px; border-radius: 14px; background: var(--card, var(--surface)); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2), 0 12px 32px rgba(0, 0, 0, 0.35); font: 14px/1.4 var(--sans); }
+:root:root .stale span { display: grid; gap: 2px; min-width: 0; }
+:root:root .stale b { font-weight: 600; }
+:root:root .stale small { font-size: 12.5px; color: var(--muted); }
+:root:root .stale button { flex: none; padding: 8px 16px; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font: 600 13.5px var(--sans); cursor: pointer; box-shadow: none; }
+@media (max-width: 560px) { :root:root .stale { left: 12px; right: 12px; bottom: 12px; max-width: none; justify-content: space-between; } }

@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "Dependencies of the Vercel functions in web/api. scripts/deploy-web.sh publishes this file and package-lock.json next to them, so Vercel installs exactly these versions.",
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.4.0",
+    "@vercel/blob": "2.9.0"
+  }
+}
