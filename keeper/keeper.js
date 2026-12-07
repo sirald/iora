@@ -1010,14 +1010,15 @@ async function submit(tx, signer = kp, { ttl = false } = {}) {
       error: `the transaction would cost up to ${fmt(BigInt(maxFee))} XLM, above ${capName}; not sent`,
     };
   }
-  const why = feeBudget.blockReason(maxFee);
+  // TTL upkeep is held to the hourly budget only: one factory's extend_ttl can cost more than a whole fill round's budget.
+  const why = feeBudget.blockReason(maxFee, Date.now(), { round: !ttl });
   if (why) {
     budgetHit(why);
     return { ok: false, retry: true, budget: true, error: `${why} used up; not sent` };
   }
   tx.sign(signer);
   const hash = tx.hash().toString("hex");
-  const held = feeBudget.reserve(maxFee);
+  const held = feeBudget.reserve(maxFee, Date.now(), { round: !ttl });
   const res = await sendAndFollow(tx, hash, maxFee);
   const timer = fillTraceCtx.getStore();
   if (timer && res.ok) {
@@ -1072,8 +1073,9 @@ const freeSigner = () => signers.reduce((a, b) => (b.queued < a.queued ? b : a))
 /**
  * Simulate and, if it succeeds, sign and send. anySigner: fills pick a free account; everything else goes from the main account.
  * accept: optional check of the simulated return value; when it says no, nothing is sent ({ skipped: true, value }).
+ * ttl: TTL upkeep, held to MAX_TTL_FEE_XLM instead of MAX_FEE_XLM (as submit() does for the vaults' TTL transactions).
  */
-function write(contractId, method, callArgs, anySigner = false, { accept = null } = {}) {
+function write(contractId, method, callArgs, anySigner = false, { accept = null, ttl = false } = {}) {
   return serialized(
     async (signer) => {
       for (let attempt = 0; ; attempt++) {
@@ -1093,7 +1095,7 @@ function write(contractId, method, callArgs, anySigner = false, { accept = null 
           const value = sim.result ? scValToNative(sim.result.retval) : undefined;
           if (!accept(value)) return { ok: false, skipped: true, value, error: "the simulation shows nothing to do; not sent" };
         }
-        const r = await submit(rpc.assembleTransaction(tx, padSim(sim)).build(), signer);
+        const r = await submit(rpc.assembleTransaction(tx, padSim(sim)).build(), signer, { ttl });
         if (r.badSeq && attempt === 0) {
           // The sequence number was stale (e.g. a lagging fallback RPC): read it again and send once more.
           usedSeq.delete(signer.publicKey());
@@ -3919,7 +3921,9 @@ async function ttlJob(job) {
       : job.bucket === undefined
         ? [u32(job.start), u32(40)]
         : [u32(job.bucket), u32(job.start), u32(40)];
-    const r = await write(job.f, "extend_ttl", args);
+    // TTL upkeep: the TTL fee cap. A factory's extend_ttl of 40 vault entries can cost more than MAX_FEE_XLM (8.6 XLM
+    // on 7 Dec 2026, when three factories failed every round and the heartbeat alarmed every 2 minutes).
+    const r = await write(job.f, "extend_ttl", args, false, { ttl: true });
     const where = job.chain ? (job.from ? short(job.from) : "head") : job.start;
     log(`TTL factory ${short(job.f)} ${job.bucket === undefined ? "" : `bucket ${job.bucket} `}${where}..: ${r.ok ? "ok" : errText(r)}`);
     return { ok: !!r.ok, error: r.ok ? "" : errText(r) };

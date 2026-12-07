@@ -135,18 +135,21 @@ export class FeeBudget {
     this.round = 0;
   }
 
-  /** Why a write of `fee` stroops may not go out now, or null if it may. */
-  blockReason(fee = 0, now = Date.now()) {
+  /**
+   * Why a write of `fee` stroops may not go out now, or null if it may. round=false: TTL upkeep, which runs in the
+   * background between scans and has its own per-transaction cap, so only the hourly budget applies to it.
+   */
+  blockReason(fee = 0, now = Date.now(), { round = true } = {}) {
     if (this.perHour > 0 && this.spentLastHour(now) + fee > this.perHour) return "hourly fee budget";
-    if (this.perRound > 0 && this.round + fee > this.perRound) return "per-round fee budget";
+    if (round && this.perRound > 0 && this.round + fee > this.perRound) return "per-round fee budget";
     return null;
   }
 
-  /** Reserves the maximum fee of a transaction about to be sent; returns an id for settle(). */
-  reserve(fee, now = Date.now()) {
+  /** Reserves the maximum fee of a transaction about to be sent; returns an id for settle(). round=false: not counted in the round. */
+  reserve(fee, now = Date.now(), { round = true } = {}) {
     const id = ++this.seq;
-    this.entries.push({ id, at: now, fee });
-    this.round += fee;
+    this.entries.push({ id, at: now, fee, round });
+    if (round) this.round += fee;
     return id;
   }
 
@@ -154,8 +157,10 @@ export class FeeBudget {
   settle(id, charged) {
     const e = this.entries.find((x) => x.id === id);
     if (!e) return;
-    this.round += charged - e.fee;
-    if (this.round < 0) this.round = 0;
+    if (e.round !== false) {
+      this.round += charged - e.fee;
+      if (this.round < 0) this.round = 0;
+    }
     e.fee = charged;
   }
 }
