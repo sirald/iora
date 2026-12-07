@@ -56,7 +56,7 @@ difference (threat model T3). What Iora's keeper does is policy, not a contract 
 
 ## How Iora's keeper fills
 
-The keeper is closed source; this is what it does, so its behaviour can be checked against the chain.
+The keeper's code is in `keeper/`; this is what it does, so its behaviour can be checked against the chain.
 
 1. **Watch.** On every new ledger (about 5 seconds) it reads order events and the vaults that have open orders. While
    no order is near its limit, full scans run less often and new order events trigger one at once.

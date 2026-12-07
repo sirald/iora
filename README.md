@@ -76,7 +76,9 @@ The app has **Markets**, **Trade** (limit, market, scaled and DCA orders, buy an
 
 ## What is in this repository
 
-This repository holds Iora's Soroban smart contracts and the website and app. The keeper and the bots are closed source.
+Everything Iora runs on testnet is here: the smart contracts, the keeper, the testnet bots, the website and app, the
+testnet addresses and the scripts that built, deployed and tested it all. Keys, tokens and invite codes are not: they
+live in environment files on the machines that run the code.
 
 | Path | What it is |
 |---|---|
@@ -88,8 +90,19 @@ This repository holds Iora's Soroban smart contracts and the website and app. Th
 | `contracts/blend-oracle` | A SEP-40 price feed for Iora's testnet Blend pool, backed by the Reflector oracle |
 | `contracts/batch` | Experimental: several `execute` fills in one transaction. Not used in production |
 | `contracts/order-vault`, `contracts/vault-factory` | Earlier two-vault design. Still deployed on testnet; not used for new vaults |
-| `web/` | The website and app at iorafi.com (Vite) and its serverless functions; see [web/README.md](web/README.md) |
+| `keeper/` | The keeper (Node.js): scans every vault, compares routes across the venues it knows, crosses opposite orders, fills, extends storage TTL. Tests in `keeper/test/` |
+| `keeper/monitor/` | Heartbeat check (systemd timer) that alarms when the keeper stops or stalls |
+| `scripts/price-bot/` | Testnet bot that keeps the pools of Iora's own test coins (iBTC, iETH, …) at the Reflector price |
+| `scripts/blend-borrower/` | Testnet bot that borrows from Iora's Blend pool so supplied funds earn a realistic rate |
+| `scripts/monitor/` | Checks the bots and the faucet, and alarms on Telegram |
+| `scripts/deploy-*.sh`, `scripts/create-*.sh` | How each contract version, the Blend pool, the test coins and the reference pool were deployed |
+| `scripts/trial-*.sh` | Trials of the deployed contracts on testnet (crosses, scheduled orders, venue routes, batch) |
+| `scripts/server.sh` | Sets up and updates the keeper and bots on a Linux server (the server address is read from a local file that is not in the repository) |
 | `scripts/test.sh` | Builds every contract and runs the contract tests |
+| `testnet/` | The public testnet addresses the scripts, the keeper and the site read (`*.env`; no secrets) |
+| `web/` | The website and app at iorafi.com (Vite) and its serverless functions; see [web/README.md](web/README.md) |
+| `brand/` | Logo and wordmark files |
+| `iora.sh` | Starts the keeper and the website together on one machine |
 | `docs/` | User guides, protocol pages, threat model, deployments, changelog, failure modes, incident response ([index](docs/README.md)) |
 | `.github/workflows/` | CI (build and tests on every change) and release (wasm with sha-256 and build attestation, from version tags) |
 | `rust-toolchain.toml` | The compiler version the deployed wasm was built with |
@@ -108,6 +121,11 @@ yourself.
 | Mover | `CAH2LZA7HE254ND5E6Y5PCXBZMZW3ILAWDYTMLNYCY674TRKEVE6AAZI` |
 | Blend pool (Iora's own testnet pool) | `CANUGJL73FGXXDE7BVVUCIPM2ETOO2UARG4B3Q2TJKI4FADWJAMLIKXV` |
 | USDC (Circle's testnet USDC) | issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, token `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
+| Trading venues the keeper routes through | Aquarius router `CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD`, Soroswap router `CCJUD55AG6W5HAI5LRVNKAE5WDP5XGZBUDS5WNTIVDU7O264UZZE7BRD` |
+
+Every address the code reads is in `testnet/`: `factory.env` (the current factory and the vault code hash),
+`generations.env` and `old-factories.env` (earlier factories, whose vaults keep working and keep being filled),
+`blend-pool.env`, `filler.env`, `mover.env`, `markets.env`, `pairs.env`, `iora-coins.env` and `ref-pool.env`.
 
 ## Factory interface
 
@@ -259,13 +277,36 @@ whatever route it is handed.
 
 ## Build and test
 
-Requirements: Rust with the `wasm32v1-none` target and the Stellar CLI.
+Requirements: Rust with the `wasm32v1-none` target, the Stellar CLI and Node.js 20 or newer.
 
 ```bash
 bash scripts/test.sh               # build the contracts and run the contract tests
+(cd keeper && npm ci --ignore-scripts && npm test)   # keeper tests (fake network, no testnet needed)
 ```
 
-Contract tests use mock Blend, router, oracle and venue contracts with real authorization checks.
+Contract tests use mock Blend, router, oracle and venue contracts with real authorization checks. The `scripts/trial-*.sh`
+scripts exercise the deployed contracts on testnet against the real Blend pool and real pools.
+
+## Running the keeper
+
+Filling is permissionless, so anyone can run this keeper (or their own) against the testnet contracts.
+
+```bash
+stellar keys generate keeper --network testnet --fund   # a testnet account that pays the network fees
+bash keeper/run.sh --once                               # one scan; leave out --once to keep running
+```
+
+`keeper/run.sh` reads the key from the Stellar CLI key store and passes it to the keeper in its environment; it is
+never written to a file. The keeper reads the contract addresses from `testnet/`. On each ledger it reads the vaults
+with open orders, quotes Soroswap, Aquarius, Phoenix and Comet and crosses against opposite orders, checks the price
+against its reference ([Oracle and price band](docs/protocol/oracle-and-price-band.md)), simulates the fill and sends it
+only if the simulation passes and the surplus covers the network fee. Fees are held to a per-transaction cap and an
+hourly budget, and it never signs a transaction that carries authorization entries. More in
+[Trading mechanics](docs/protocol/trading-mechanics.md).
+
+Two keepers with the same key would spoil each other's transactions, so the keeper refuses to start a second copy.
+A second operator should use their own key. With `KEEPER_ROLE=standby` and `PRIMARY_KEEPER=<the primary's G address>`
+a keeper fills only what has stayed fillable for about a minute, as a backup to another.
 
 ## Verification so far
 

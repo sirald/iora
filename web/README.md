@@ -19,8 +19,8 @@ npm run dev                    # http://localhost:5173 (landing) and /app.html (
 npm test                       # unit tests (node --test)
 ```
 
-`dev.sh` is the script the project uses itself; it builds `.env.local` from the project's own testnet files, which
-are not in this repository. `env.example` holds the same public values.
+`dev.sh` is the script the project uses itself; it builds `.env.local` from the addresses in `../testnet/`.
+`env.example` holds the same public values.
 
 ## Serverless functions
 

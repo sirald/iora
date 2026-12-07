@@ -57,7 +57,7 @@ Orders wait; your funds are not affected. You can cancel and withdraw with any S
 
 **Can I run my own keeper?**
 Yes. Filling is permissionless: every fill function can be called by anyone, and the contract checks the result.
-Iora's keeper is closed source for now; a guide for running your own is planned for the open testnet.
+Iora's keeper is in `keeper/`; the README's "Running the keeper" section shows how to start it with your own key.
 
 **Is the code audited?**
 Not yet. The threat model is in [SECURITY.md](../SECURITY.md). Please report vulnerabilities privately to

@@ -4,3 +4,13 @@ wasm/
 .soroban/
 contracts/*/test_snapshots/
 test-result.txt
+node_modules/
+.env
+*.local
+/*.env
+keeper/.env*
+keeper/keeper.log
+keeper/status.json
+keeper/keeper.lock
+keeper/.ttl-done
+*.tmp

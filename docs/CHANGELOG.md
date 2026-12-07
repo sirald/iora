@@ -68,7 +68,7 @@ rules (see [DEPLOYMENTS.md](DEPLOYMENTS.md)).
 - soroban-sdk 23.5.3 → 29.0.1 → 30.0.0 (API changes only). The filler deployed on 24 November was built before this
   change, which is why its on-chain hash differs from a build of this repository.
 
-## Keeper (closed source)
+## Keeper (`keeper/`)
 
 ### 7 December 2026
 
@@ -109,3 +109,5 @@ rules (see [DEPLOYMENTS.md](DEPLOYMENTS.md)).
 
 - Docs (`docs/`), CI on every change, release workflow with build provenance attestations, pinned toolchain.
 - The website and app (`web/`) joined this repository with their history.
+- The keeper, the testnet bots, the testnet addresses, the brand files and the deploy and trial scripts joined
+  this repository with their history: the whole project is now open.

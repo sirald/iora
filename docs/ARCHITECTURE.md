@@ -32,7 +32,7 @@ flowchart LR
 | Mover | `contracts/mover` | Only inside one transaction | No admin, no state |
 | Blend oracle adapter | `contracts/blend-oracle` | No | Testnet support for Iora's Blend pool |
 | USDC exchange | `contracts/usdc-exchange` | Testnet USDC float | Testnet only |
-| Keeper | closed source | Only XLM for network fees | Operated by the project; anyone can run their own |
+| Keeper | `keeper/` | Only XLM for network fees | Operated by the project; anyone can run their own |
 | Website and app | `web/`, https://iorafi.com | No | Builds transactions; the owner's wallet signs them |
 
 ## The life of an order
@@ -100,7 +100,7 @@ The keeper is an off-chain bot. It has no special rights in the contracts: every
   a grace period. It is written and tested but not running yet.
 - A separate heartbeat check alarms when the keeper stops, its main loop stalls, or RPC errors pile up.
 
-The keeper is closed source for now. The contracts do not depend on it being honest: a hostile keeper can delay
+The keeper's code is in `keeper/`. The contracts do not depend on it being honest: a hostile keeper can delay
 fills or keep the improvement between the market and the limit (threat model T3), never take less than the limit for
 the owner.
 
