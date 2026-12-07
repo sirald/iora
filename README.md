@@ -6,9 +6,15 @@
 ![Network: Stellar testnet](https://img.shields.io/badge/network-Stellar%20testnet-blue)
 ![Audit: none yet](https://img.shields.io/badge/audit-none%20yet-orange)
 
-**[Live app (testnet)](https://iorafi.com/app.html)** · [Website](https://iorafi.com) · [Docs](https://iorafi.com/docs.html) ·
-[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Deployments](docs/DEPLOYMENTS.md) ·
-[Failure modes](docs/FAILURE-MODES.md) · [Incident response](docs/INCIDENT-RESPONSE.md)
+**[Live app (testnet)](https://iorafi.com/app.html)** · [Website](https://iorafi.com) · [All docs](docs/README.md)
+
+- **Use it:** [Getting started](docs/guides/getting-started.md) · [Placing orders](docs/guides/orders.md) ·
+  [The vault](docs/guides/vault.md) · [FAQ](docs/guides/faq.md)
+- **How it works:** [Architecture](docs/ARCHITECTURE.md) · [Trading mechanics](docs/protocol/trading-mechanics.md) ·
+  [Oracle and price band](docs/protocol/oracle-and-price-band.md) · [Deployments](docs/DEPLOYMENTS.md) ·
+  [Changelog](docs/CHANGELOG.md)
+- **Safety:** [Security](docs/SECURITY.md) · [Failure modes](docs/FAILURE-MODES.md) ·
+  [Incident response](docs/INCIDENT-RESPONSE.md)
 
 Iora is a non-custodial limit order app on Stellar (Soroban). You place a limit order as you would on an exchange. Until
 the order fills, the funds behind it are supplied to a [Blend](https://blend.capital) lending pool and earn interest.
@@ -83,7 +89,7 @@ This repository holds Iora's Soroban smart contracts. The keeper, the bots, the 
 | `contracts/batch` | Experimental: several `execute` fills in one transaction. Not used in production |
 | `contracts/order-vault`, `contracts/vault-factory` | Earlier two-vault design. Still deployed on testnet; not used for new vaults |
 | `scripts/test.sh` | Builds every contract and runs the contract tests |
-| `docs/` | Architecture, threat model, deployments, failure modes, incident response |
+| `docs/` | User guides, protocol pages, threat model, deployments, changelog, failure modes, incident response ([index](docs/README.md)) |
 | `.github/workflows/` | CI (build and tests on every change) and release (wasm with sha-256 and build attestation, from version tags) |
 | `rust-toolchain.toml` | The compiler version the deployed wasm was built with |
 

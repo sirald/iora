@@ -5,6 +5,20 @@ audit.
 
 Every address below opens on the explorer at `https://stellar.expert/explorer/testnet/contract/<address>`.
 
+## Network
+
+| | Testnet | Mainnet |
+|---|---|---|
+| Status | Invite-only beta | Not deployed (not before an audit) |
+| Network passphrase | `Test SDF Network ; September 2015` | — |
+| Soroban RPC (public) | `https://soroban-testnet.stellar.org` | — |
+| Horizon (public) | `https://horizon-testnet.stellar.org` | — |
+| Explorer | `https://stellar.expert/explorer/testnet` | — |
+| Test XLM | Friendbot, or the app's Test funds page | — |
+
+Any Soroban RPC server for the network works; these are the public ones run by the Stellar Development Foundation.
+The app and the keeper read through several servers.
+
 ## Current contracts (testnet)
 
 | Contract | Source | Address | Deployed |
