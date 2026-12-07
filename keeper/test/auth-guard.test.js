@@ -34,7 +34,7 @@ function executeTx() {
     .build();
 }
 /** A simulation answer as server.simulateTransaction resolves it; `theft`: with a transfer out of the keeper's account. */
-function simulation(theft) {
+function simulation(theft, resourceFee = 80_000) {
   const auth = theft
     ? [
         new xdr.SorobanAuthorizationEntry({
@@ -52,10 +52,10 @@ function simulation(theft) {
         }).toXDR("base64"),
       ]
     : [];
-  const data = new SorobanDataBuilder().setResources(5_000_000, 20_000, 2_000).setResourceFee(80_000).build();
+  const data = new SorobanDataBuilder().setResources(5_000_000, 20_000, 2_000).setResourceFee(resourceFee).build();
   return rpc.parseRawSimulation({
     latestLedger: 123456,
-    minResourceFee: "80000",
+    minResourceFee: String(resourceFee),
     transactionData: data.toXDR("base64"),
     results: [{ auth, xdr: i128(1_500_000).toXDR("base64") }],
     cost: { cpuInsns: "0", memBytes: "0" },
@@ -171,5 +171,47 @@ describe("pure helpers", () => {
     assert.deepEqual(lib.xlmSetting(" 1.5 ", 2), { value: 1.5, bad: false });
     assert.deepEqual(lib.xlmSetting("0", 2), { value: 0, bad: false }); // written as 0: off, on purpose
     for (const typo of ["2 XLM", "two", "-1", "NaN", "1e999"]) assert.deepEqual(lib.xlmSetting(typo, 2), { value: 2, bad: true }, typo);
+  });
+});
+
+describe("fee caps", () => {
+  // 7 Dec 2026: a factory's extend_ttl cost 8.6 XLM and went through write() with the normal 2 XLM cap, so three
+  // factories failed every TTL round. TTL upkeep is held to MAX_TTL_FEE_XLM (10 here) instead.
+  test("a call costing more than MAX_FEE_XLM is not sent", async () => {
+    const { ctx, sent } = sandbox(simulation(false, 50_000_000));
+    const r = await vm.runInContext(`write("${VAULT}", "extend_ttl", [])`, ctx);
+    assert.equal(r.ok, false);
+    assert.equal(r.feeCap, true);
+    assert.match(r.error, /MAX_FEE_XLM=2/);
+    assert.equal(sent.length, 0);
+  });
+
+  test("the same call as TTL upkeep is sent under MAX_TTL_FEE_XLM", async () => {
+    const { ctx, sent } = sandbox(simulation(false, 50_000_000));
+    const r = await vm.runInContext(`write("${VAULT}", "extend_ttl", [], false, { ttl: true })`, ctx);
+    assert.equal(r.ok, true);
+    assert.equal(sent.length, 1);
+  });
+
+  test("TTL upkeep above MAX_TTL_FEE_XLM is still not sent", async () => {
+    const { ctx, sent } = sandbox(simulation(false, 150_000_000));
+    const r = await vm.runInContext(`write("${VAULT}", "extend_ttl", [], false, { ttl: true })`, ctx);
+    assert.equal(r.feeCap, true);
+    assert.match(r.error, /MAX_TTL_FEE_XLM=10/);
+    assert.equal(sent.length, 0);
+  });
+});
+
+describe("fee budget: TTL upkeep and the round", () => {
+  test("round=false skips the per-round budget and is not counted in the round; the hourly budget still holds", () => {
+    const b = new lib.FeeBudget({ perHour: 20e7, perRound: 5e7 });
+    assert.equal(b.blockReason(8e7), "per-round fee budget");
+    assert.equal(b.blockReason(8e7, Date.now(), { round: false }), null);
+    const id = b.reserve(8e7, Date.now(), { round: false });
+    assert.equal(b.round, 0, "a fill round is not charged for TTL upkeep");
+    b.settle(id, 6e7);
+    assert.equal(b.round, 0);
+    assert.equal(b.spentLastHour(), 6e7);
+    assert.equal(b.blockReason(15e7, Date.now(), { round: false }), "hourly fee budget");
   });
 });
