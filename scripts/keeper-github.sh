@@ -18,7 +18,7 @@ if ! gh auth status 2>&1 | grep -q "workflow"; then
 fi
 
 # 2) Put the workflow file in place (only if it is missing: the committed one is the current version, and an older
-#    copy over it would bring back the split concurrency groups of IORA-07) and push the code
+#    copy over it would bring back the split concurrency groups) and push the code
 mkdir -p .github/workflows && { [ -f .github/workflows/keeper.yml ] || cp scripts/keeper-workflow.yml .github/workflows/keeper.yml; }
 bash scripts/github-backup.sh || exit 1
 LOGIN=$(gh api user --jq .login)

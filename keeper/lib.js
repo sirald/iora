@@ -540,7 +540,7 @@ export function scanIntervalMs({ near, eventsOk, idleMs }) {
 }
 
 // ---------------------------------------------------------------------------
-// Crossing: bounded work per scan (IORA-06)
+// Crossing: bounded work per scan
 // ---------------------------------------------------------------------------
 
 /**

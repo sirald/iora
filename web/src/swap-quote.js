@@ -1,4 +1,4 @@
-// Pure helpers for the Market swap quote (no DOM, no network), so they can be tested on their own (audit IORA-01).
+// Pure helpers for the Market swap quote (no DOM, no network), so they can be tested on their own.
 // A quote is an immutable snapshot; the signed transaction is built from it alone and only while it still matches
 // what the user has on screen.
 

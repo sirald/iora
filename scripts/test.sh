@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the contracts, runs the tests and writes the result to test-result.txt.
-# Exit code: 0 only when the build AND every test passed; otherwise the failing step's code (IORA-05).
+# Exit code: 0 only when the build AND every test passed; otherwise the failing step's code.
 # It also writes wasm/BUILD-MANIFEST.txt (commit, tool versions, sha256 of every wasm this build produced) and
 # checks that the vault wasm the factory tests import comes from THIS build, not from an older one left in wasm/.
 cd "$(dirname "$0")/.." || exit 1

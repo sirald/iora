@@ -1,4 +1,4 @@
-// IORA-06: the crossing pass must stay within a fixed amount of work per scan, however many opposite orders there
+// The crossing pass must stay within a fixed amount of work per scan, however many opposite orders there
 // are. Pure functions from lib.js, plus the real crossPass from keeper.js run in a sandbox with counters in place of
 // the network (the same method as the audit's proof). No network.
 import assert from "node:assert/strict";

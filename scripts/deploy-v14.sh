@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Iora version 14, on top of version 13 (same vault constructor, same factory code, same filler):
 #   - `forget` refuses a token that an open order buys (error 34, TokenAwaited), so a vault's token list can no longer
-#     grow past MAX_TOKENS when that order fills (audit finding IORA-09). New read: `awaited(token)`.
+#     grow past MAX_TOKENS when that order fills. New read: `awaited(token)`.
 #   1) builds the contracts and runs the tests (deploys nothing if they fail)
 #   2) uploads the new vault code and deploys a new factory (testnet/factory.env VAULT_V=14)
 #   3) adds the previous factory to the "old" and "generations" lists: the keeper keeps filling it, and a user

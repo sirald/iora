@@ -1,4 +1,4 @@
-// Pure helpers for following a submitted transaction (no DOM, no network), so they can be tested (audit IORA-03).
+// Pure helpers for following a submitted transaction (no DOM, no network), so they can be tested.
 // A read error or "not found yet" is never taken as proof that a transaction was not applied.
 
 const HASH = /^[0-9a-f]{64}$/;

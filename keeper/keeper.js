@@ -284,7 +284,7 @@ const BOARD_MAX_QUOTES = Math.max(1, Number(cfg.BOARD_MAX_QUOTES || 10));
 // or changed order starts a full scan at once. SCAN_IDLE_SEC=0 scans every ledger as before.
 const SCAN_IDLE_SEC = cfg.SCAN_IDLE_SEC === undefined || cfg.SCAN_IDLE_SEC === "" ? 30 : Math.max(0, Number(cfg.SCAN_IDLE_SEC) || 0);
 const SCAN_NEAR_PCT = Number(cfg.SCAN_NEAR_PCT || 2);
-// ----- crossing work limits (IORA-06) -----
+// ----- crossing work limits -----
 // Per scan: at most CROSS_MAX_CANDIDATES orders (CROSS_PER_VAULT per vault, vaults in turn), CROSS_PER_ORDER partners
 // for each, and at most CROSS_MAX_PAIRS pairs / CROSS_MAX_QUOTES price quotes / CROSS_MAX_MS in all. A pair costs up
 // to 4 quotes and 1 transaction; at the 4/s RPC limit 24 quotes are ~6 s, so a crowded book cannot hold up the pool
@@ -3834,7 +3834,7 @@ async function crossNow(a, b, budget) {
 const crossKey = (a, b) => (a.key < b.key ? `x:${a.key}|${b.key}` : `x:${b.key}|${a.key}`);
 
 /** Looks for opposite orders that can fill each other and sends the crosses. Returns how many crosses went through. */
-// The work is bounded (IORA-06): at most CROSS_MAX_CANDIDATES orders (CROSS_PER_VAULT per vault, vaults in turn),
+// The work is bounded: at most CROSS_MAX_CANDIDATES orders (CROSS_PER_VAULT per vault, vaults in turn),
 // CROSS_PER_ORDER partners per order, and per scan at most CROSS_MAX_PAIRS pairs, CROSS_MAX_QUOTES price quotes and
 // CROSS_MAX_MS. Where it stops, the next scan goes on (rotating vault cursor and order offset), so the pool pass,
 // the heartbeat and TTL upkeep always get their turn.
@@ -4050,7 +4050,7 @@ function startTtlPrep(vaults) {
     });
 }
 
-// TTL upkeep record for status.json and alerts (IORA-04): jobs done and failed, in the current round and in all.
+// TTL upkeep record for status.json and alerts: jobs done and failed, in the current round and in all.
 const ttlStats = { ok: 0, failed: 0, roundFailed: 0, lastError: null, lastFailAt: 0 };
 let ttlJobs = []; // the current round's jobs (continuous mode), one done per scan
 const ttlJobsLeft = () => ttlJobs.length;
@@ -4401,7 +4401,7 @@ function writeStatus() {
           cash_wait: cashWait.summary((v) => fmt(v), now),
           skipped_by_local_estimate: localSkips,
           last_ttl: lastTtl ? new Date(lastTtl).toISOString() : null,
-          // TTL upkeep (IORA-04): off when the keeper runs without --ttl; the age of the last full round without failures
+          // TTL upkeep: off when the keeper runs without --ttl; the age of the last full round without failures
           ttl_enabled: DO_TTL,
           last_ttl_age_h: lastTtl ? Math.round((now - lastTtl) / 360_000) / 10 : null,
           ttl_jobs_left: ttlJobsLeft(),

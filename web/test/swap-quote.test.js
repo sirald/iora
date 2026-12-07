@@ -21,14 +21,14 @@ test("the quote is immutable and carries its own minimum", () => {
   });
 });
 
-test("IORA-01: a direction change while the quote loads blocks signing", () => {
+test("A direction change while the quote loads blocks signing", () => {
   const q = makeQuote(base);
   assert.equal(quoteMismatch(q, screen()), null);
   // the auditor's scenario: Sell 10 XLM, then the Buy side is opened while the read is pending
   assert.equal(quoteMismatch(q, screen({ dir: "ux", sell: USDC, buy: XLM })), "the direction changed");
 });
 
-test("IORA-01: amount, slippage, wallet or a newer request block signing", () => {
+test("Amount, slippage, wallet or a newer request block signing", () => {
   const q = makeQuote(base);
   assert.equal(quoteMismatch(q, screen({ amount: 200_000_000n })), "the amount changed");
   assert.equal(quoteMismatch(q, screen({ amount: null })), "the amount changed");
@@ -38,7 +38,7 @@ test("IORA-01: amount, slippage, wallet or a newer request block signing", () =>
   assert.equal(quoteMismatch(null, screen()), "no quote");
 });
 
-test("IORA-01: single-venue routes", () => {
+test("Single-venue routes", () => {
   assert.equal(routeProblem(makeQuote(base)), null);
   assert.equal(routeProblem(makeQuote({ ...base, route: { name: "Aquarius", hash: new Uint8Array(32) } })), null);
   assert.equal(routeProblem(makeQuote({ ...base, route: { name: "Aquarius" } })), "no Aquarius pool");
@@ -48,7 +48,7 @@ test("IORA-01: single-venue routes", () => {
   assert.equal(routeProblem(makeQuote({ ...base, out: 0n })), "bad minimum");
 });
 
-test("IORA-01: split routes must add up to the quoted amount", () => {
+test("Split routes must add up to the quoted amount", () => {
   const split = (amounts) => makeQuote({ ...base, route: { name: "split", text: "x", parts: amounts.map((amount) => ({ src: {}, amount })) } });
   assert.equal(routeProblem(split([60_000_000n, 40_000_000n])), null);
   assert.equal(routeProblem(split([60_000_000n, 30_000_000n])), "split parts do not add up to the amount");

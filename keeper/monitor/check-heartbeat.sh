@@ -74,7 +74,7 @@ else
   if [ "$STALL" -gt "$MAX_STALL_SEC" ]; then problems+=("main loop has not moved for ${STALL}s at stage ${STAGE} (limit ${MAX_STALL_SEC}s)"); fi
   [ "$RPC_ERR" -ge "$MAX_RPC_ERRORS" ] && problems+=("${RPC_ERR} RPC errors in a row (now on ${RPC_CUR})")
   [ "$FAILED" -ge "$MAX_FAILED_SCANS" ] && problems+=("${FAILED} scans failed in a row")
-  # TTL upkeep (IORA-04): off, never done, too old, or failing
+  # TTL upkeep: off, never done, too old, or failing
   if [ "$REQUIRE_TTL" = "1" ] && [ "$TTL_ON" = "0" ]; then problems+=("TTL upkeep is off (keeper started without --ttl)"); fi
   if [ "$TTL_ON" = "1" ] && [ "$TTL_AGE_H" -ge "$MAX_TTL_AGE_H" ]; then problems+=("last TTL round is ${TTL_AGE_H} h old (limit ${MAX_TTL_AGE_H} h)"); fi
   if [ "$TTL_ON" = "1" ] && [ "$TTL_AGE_H" -lt 0 ]; then problems+=("no TTL round recorded yet"); fi

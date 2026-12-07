@@ -15,7 +15,7 @@ on:
         default: false
 
 # Scans and the daily TTL run share ONE group: they use the same key, and two runs at once would collide on
-# sequence numbers (IORA-07). In one group GitHub keeps one running and one waiting run and a newer waiting run
+# sequence numbers. In one group GitHub keeps one running and one waiting run and a newer waiting run
 # replaces an older one, so a waiting TTL run can be dropped. The day's TTL upkeep therefore does not depend on one
 # particular run: the first run after 03:15 UTC that finds no "done today" marker in the Actions cache does it, and
 # the marker is saved only when that run succeeds (a failed TTL round makes keeper.js exit 2: the next run tries again).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks scripts/test.sh's exit codes without a real compiler (IORA-05): a copy runs in a temporary folder with
+# Checks scripts/test.sh's exit codes without a real compiler: a copy runs in a temporary folder with
 # stub `stellar` and `cargo` commands. Nothing is built, deployed or sent anywhere.
 #   bash scripts/test-sh-selftest.sh      exit 0 = every case behaved
 set -u

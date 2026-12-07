@@ -1341,7 +1341,7 @@ fn filler_fill_pays_the_fee_only_from_what_beats_the_limit() {
 }
 
 // ---------------------------------------------------------------------------
-// Version 14: a token an open order buys keeps its place on the list (IORA-09)
+// Version 14: a token an open order buys keeps its place on the list
 // ---------------------------------------------------------------------------
 
 /// A new 7-decimal token with `amount` in the owner's wallet.

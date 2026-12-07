@@ -134,7 +134,7 @@ chmod -R go-w /opt/iora/keeper /opt/iora/testnet
 node -e 'try { console.log(JSON.parse(require("fs").readFileSync("status.json", "utf8")).pid || 0); } catch { console.log(0); }' > /run/iora-keeper-old-pid
 date +%s > /run/iora-keeper-restart-at
 systemctl restart iora-keeper
-# Deployment check (IORA-04): the service must run with --ttl. Only checked and reported, never changed here.
+# Deployment check: the service must run with --ttl. Only checked and reported, never changed here.
 if systemctl cat iora-keeper 2>/dev/null | grep -E '^ExecStart=.*keeper\.js' | grep -q -- '--ttl'; then
   echo "service check: TTL upkeep is on (--ttl)"
 else

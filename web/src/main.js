@@ -579,7 +579,7 @@ async function signAndSend(tx, label = "Transaction") {
   }
 }
 // Submitted transactions whose outcome is not known yet are kept in this browser (hash + what it was), so after a
-// timeout or a reload they are settled from the network instead of being called failed (audit IORA-03).
+// timeout or a reload they are settled from the network instead of being called failed.
 const PENDING_KEY = "iora-pending-tx";
 const pendingLoad = () => {
   try {
@@ -4226,7 +4226,7 @@ async function loadLend() {
     const dec = LP.oracle ? await read(LP.oracle, "decimals") : { ok: false };
     LP.pdec = dec.ok ? Number(dec.value) : 7;
     const pos = await read(C.pool, "get_positions", [addr(me)]);
-    // A failed read is not "no position": the totals, health and Max are then shown as unknown (audit IORA-02).
+    // A failed read is not "no position": the totals, health and Max are then shown as unknown.
     LP.posOk = pos.ok;
     const P = pos.ok ? pos.value : { liabilities: {}, collateral: {}, supply: {} };
     const get = (m, i) => (m && (m[i] ?? m[String(i)]) !== undefined ? BigInt(m[i] ?? m[String(i)]) : 0n);
@@ -4570,7 +4570,7 @@ $("lp-max").onclick = () => {
   const r = LP.reserves.find((x) => x.asset === lpSel());
   if (!r) return;
   // When supplying/repaying XLM a little XLM stays in the wallet for transaction fees and the account reserve: it
-  // comes off the wallet budget, not off the debt, so a wallet that covers the debt still repays all of it (IORA-08).
+  // comes off the wallet budget, not off the debt, so a wallet that covers the debt still repays all of it.
   const m = lpSafeMax(r, r.symbol === "XLM" && (LP.mode === 2 || LP.mode === 5) ? 2 : 0);
   const d = Math.max(0, Math.min(7, Number(r.decs ?? 7)));
   $("lp-amount").value = m > 0 ? (Math.floor(m * 10 ** d) / 10 ** d).toFixed(d).replace(/\.?0+$/, "") : "";
@@ -5067,7 +5067,7 @@ function swCurrent() {
 }
 /**
  * Asks for a quote and returns it as an immutable snapshot (or null). Every call starts a new request; an answer
- * that arrives after a newer request was started is ignored (audit IORA-01).
+ * that arrives after a newer request was started is ignored.
  */
 async function doQuote() {
   const id = ++SW.req;

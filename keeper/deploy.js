@@ -93,7 +93,7 @@ async function upload(file) {
 }
 
 // Version 7: one multi-asset vault and one factory (no buy/sell split). Deployed with "--v7".
-const V14 = process.argv.includes("--v14"); // version 14: `forget` refuses a token an open order buys (IORA-09); same constructor and factory as 9
+const V14 = process.argv.includes("--v14"); // version 14: `forget` refuses a token an open order buys; same constructor and factory as 9
 const V13 = process.argv.includes("--v13") || V14; // version 13: fills through a filler contract (`fill_via`); same constructor and factory as 9
 const V12 = process.argv.includes("--v12") || V13; // version 12: an order has no latest expiry; same constructor and factory as 9
 const V11 = process.argv.includes("--v11") || V12; // version 11: scheduled orders (`place_dca`); same constructor and factory as 9
