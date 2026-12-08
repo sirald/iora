@@ -70,7 +70,7 @@ export function targetUtil(c, irMod, target, bstopRate, overshoot) {
  *                    ownSupply, ownCollateral, ownDebt, wallet } }   (pool totals and the bot's own, token units)
  *   pricesOk                     every coin the bot has a position in has a price
  * }
- * targets: { NAME: { supplyApr, maxBorrowApr, maxDebtUsd, supplyUsd, band } }
+ * targets: { NAME: { supplyApr, maxBorrowApr, maxDebtUsd, supplyUsd, band, borrow } }   borrow: false = repay, never borrow
  * cfg: { minHf, targetHf, minActionUsd, overshoot, collateral: { coin, targetUsd, warnPct }, reserve: { NAME: units kept } }
  *   collateral.warnPct: warn about a collateral gap the wallet cannot fill only from this % of targetUsd (default 5)
  * Returns { requests: [{ coin, kind: "supply" | "collateral" | "borrow" | "repay", amount }], notes, warnings }.
@@ -154,6 +154,22 @@ export function decideMulti(state, targets, cfg) {
         wallet[k] -= add;
         supplied += add;
       }
+    }
+    if (t.borrow === false) {
+      // Off the borrow list ("borrow": false in targets.json): no new debt, and the bot's own debt is repaid in full,
+      // so the position is closed and frees one of Blend's position slots. A little more than the debt read is sent
+      // (interest grows until the transaction lands); Blend repays the whole debt and refunds the rest.
+      if (s.ownDebt > 0) {
+        const amount = Math.min(s.ownDebt * 1.001, wallet[k]);
+        if (amount > 0) {
+          requests.push({ coin: k, kind: "repay", amount });
+          wallet[k] -= amount;
+          effLiab -= usd(k, Math.min(amount, s.ownDebt)) / s.curve.l_factor;
+        }
+        if (amount < s.ownDebt) warn(`multi: ${k}: off the borrow list, but the wallet cannot repay all of its debt (${s.ownDebt.toPrecision(6)}): top it up`);
+        else notes.push(`multi: ${k}: off the borrow list: repaying all of the bot's debt`);
+      } else notes.push(`multi: ${k}: off the borrow list: no debt`);
+      continue;
     }
     if (!(supplied > 0)) {
       notes.push(`multi: ${k}: nothing supplied in the pool: nothing to borrow`);

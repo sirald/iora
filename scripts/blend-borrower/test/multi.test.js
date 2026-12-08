@@ -108,6 +108,27 @@ test("above the target: repays from the wallet", () => {
   near(decideMulti(st, { iSOL: { supplyApr: 0.02 } }, cfg).requests.find((q) => q.kind === "repay").amount, 5);
 });
 
+test("off the borrow list: repays all of the bot's debt and borrows nothing", () => {
+  const st = base();
+  st.coins.iSOL = coin({ price: 72, curve: SOL, supplied: 100, borrowed: 10, ownDebt: 10, wallet: 25 });
+  st.effCollateral = 1e9;
+  const off = { iSOL: { supplyApr: 0.02, maxDebtUsd: 2000, borrow: false } };
+  const c0 = { ...cfg, collateral: { coin: "iBTC", targetUsd: 0 } };
+  // below the target utilisation (10%), so it would borrow if it were on the list
+  const r = decideMulti(st, off, c0);
+  assert.equal(r.requests.filter((q) => q.kind === "borrow").length, 0);
+  near(r.requests.find((q) => q.kind === "repay").amount, 10.01); // a little more: Blend refunds the rest
+  assert.equal(r.warnings.length, 0);
+  // a wallet too small: repays what it can and asks for a top-up
+  st.coins.iSOL.wallet = 4;
+  const r2 = decideMulti(st, off, c0);
+  near(r2.requests.find((q) => q.kind === "repay").amount, 4);
+  assert.ok(r2.warnings.some((w) => w.includes("off the borrow list")));
+  // no debt: nothing
+  st.coins.iSOL.ownDebt = 0;
+  assert.equal(decideMulti(st, off, c0).requests.length, 0);
+});
+
 test("low health factor: repays and borrows nothing", () => {
   const st = base();
   st.coins.iSOL = coin({ price: 72, curve: SOL, supplied: 100, borrowed: 20, ownDebt: 20, wallet: 20 });

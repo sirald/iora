@@ -108,6 +108,9 @@ floor of 0.1, below `util`.
 - **Limits.** `maxDebtUsd` per coin; `MULTI_TARGET_HF` for new borrows. Below `MULTI_MIN_HF` the bot repays, largest
   effective liability first. It never borrows a coin past its `max_util`. When a price is missing or stale it does
   nothing.
+- **Off the borrow list.** A coin with `"borrow": false` in `targets.json` is never borrowed, and the bot repays
+  all of its own debt in it. Blend allows 6 positions (collateral and debts) per account; iXRP is off the list so that
+  the iBTC collateral and up to five borrowed coins always fit.
 - **Inactive reserves.** A coin that is not an active reserve of the pool is skipped, so a coin can be listed in
   `targets.json` before it is added to the pool (`scripts/apply-blend-rates.sh`).
 

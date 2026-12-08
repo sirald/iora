@@ -6,7 +6,7 @@
 //
 //
 // Other coins (multi.js, targets.json): after the USDC step the bot also borrows XLM and Iora's coins (iBTC, iETH,
-// iSOL, iAVAX, iXRP) so that each of them pays its target supply APR (targets.json, numbers in faiz-hedefleri.md).
+// iSOL, iAVAX, iXRP) so that each of them pays its target supply APR (targets.json).
 // For those it supplies the coin to the pool as a lender (supplyUsd, from its wallet), keeps one collateral coin
 // posted (collateral.coin, default iBTC: minted by the issuer on the development machine, so it does not grow the
 // USDC or XLM supply), and borrows / repays towards the utilisation that pays the target at the current ir_mod.
