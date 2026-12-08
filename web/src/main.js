@@ -28,6 +28,7 @@ import { PART, planMove as planMoverCall, planOrderVaultMoves, sortCoins, splitP
 import { candlesToPoints, historyCaption, historyCoin, joinHistory } from "./history.js";
 import { coinBlurb, coinStyle, gapFrom, interestTag, MAX_GAP, markFar, pickPrice, refKind, reflectorPrice, reservesFromEvent, testnetNote, venueLine } from "./prices.js";
 import { SUGGESTED, capabilityOf, createNetWait, mustCheck, networkName, networkState, noSwitchIds } from "./network.js";
+import { groupLabel, groupSamePrice, mergeOrders } from "./order-groups.js";
 import { hashOk, pendingAdd, pendingDrop, pendingParse, pendingTooOld, txVerdict } from "./tx-status.js";
 import { hfClass, hfText, lpMax as lpMaxOf, lpSafeMax as lpSafeMaxOf, lpTotals as lpTotalsOf } from "./lend.js";
 import { dayFmt, earnedTotals, orderLives, waitFmt, waitInterest, waitSpan } from "./earned.js";
@@ -3699,6 +3700,21 @@ async function renderOrders() {
   tradeLinesSoon();
 }
 
+/** Key for showing an open order in one row with others at its price (null: its own row). DCA and stop orders,
+ *  and orders without a price limit, always get their own row. */
+function samePriceKey(o, now) {
+  const status = Array.isArray(o.status) ? o.status[0] : o.status?.tag || String(o.status);
+  if (status !== "Open" || Number(o.expiry) < now || o.dca || BigInt(o.trigger_price || 0) > 0n) return null;
+  return BigInt(o.limit_price) >= DCA_NO_LIMIT ? null : String(o.limit_price);
+}
+/** The # cell of a row: the order number, or the numbers of the orders shown together. */
+const groupCell = (g) => (g.length === 1 ? `#${g[0].id}` : `<span title="${g.length} orders at this price, shown together: ${g.map((x) => `#${x.id}`).join(", ")}">${groupLabel(g)}</span>`);
+/** The waiting-interest cell of a row: the estimates of its orders added up. */
+function waitCellOf(v, g, sym, apr, now) {
+  if (g.length === 1) return waitCell(v, g[0], sym, apr, now);
+  const est = g.reduce((a, o) => a + waitCell(v, o, sym, apr, now).est, 0);
+  return { html: est > 0 ? `<span class="earn-cell">≈ +${waitFmt(est)} ${esc(sym)}</span>` : `<span class="muted">—</span>`, est };
+}
 function paintOrders() {
   if (!lastOrders || lastOrders.v !== vault) return;
   const { rows, fus } = lastOrders;
@@ -3706,9 +3722,9 @@ function paintOrders() {
   let totalWait = 0;
   openOrders = [];
   const now = Date.now() / 1000;
-  const html = [...rows]
-    .reverse()
-    .map((o) => {
+  const html = groupSamePrice([...rows].reverse(), (o) => (fus.has(o.id) ? null : samePriceKey(o, now)))
+    .map((g) => {
+      const o = mergeOrders(g);
       const status = Array.isArray(o.status) ? o.status[0] : o.status?.tag || String(o.status);
       const expired = status === "Open" && Number(o.expiry) < now;
       const label = expired ? "Ended" : { Open: "Open", Filled: "Filled", Cancelled: "Cancelled" }[status] || status;
@@ -3723,14 +3739,14 @@ function paintOrders() {
       const d = dcaCells(o, "USDC", false, status === "Open" && !expired);
       if (status === "Open" && !expired) {
         openCount++;
-        if (BigInt(o.limit_price) < DCA_NO_LIMIT) openOrders.push({ id: o.id, left: Number(BigInt(o.amount_in) - filled) / 1e7, limit: Number(BigInt(o.limit_price)) / 1e7, expiry: Number(o.expiry) });
+        for (const m of g) if (BigInt(m.limit_price) < DCA_NO_LIMIT) openOrders.push({ id: m.id, left: Number(BigInt(m.amount_in) - BigInt(m.filled_in)) / 1e7, limit: Number(BigInt(m.limit_price)) / 1e7, expiry: Number(m.expiry) });
       }
       // Waiting interest (estimate): the order's USDC on Blend at today's rate, from when the order was placed until
       // it filled or was cancelled (earned.js waitInterest; the History lines and the Summary use the same numbers)
-      const wc = waitCell(vault, o, "USDC", waitApr(C.usdc), now);
+      const wc = waitCellOf(vault, g, "USDC", waitApr(C.usdc), now);
       totalWait += wc.est;
       return `<tr class="${status === "Open" && !expired ? "is-open" : "is-done"}">
-        <td>#${o.id}</td>
+        <td>${groupCell(g)}</td>
         <td>${d ? d.amt : `${fmt(o.amount_in, 2)} USDC`}</td>
         <td>${d ? d.lim : `≤ ${fmt(o.limit_price)}`}${fus.has(o.id) ? `<span class="then-note">take profit ≥ ${px4(sellPrice(BigInt(fus.get(o.id).limit_price)))}</span>` : ""}</td>
         <td><div class="bar"><span style="width:${pct}%"></span></div>${d ? d.prog : `${pct}%`}<span class="muted">${fmt(o.filled_out, 2)} ${BS}</span></td>
@@ -3738,7 +3754,7 @@ function paintOrders() {
         <td>${wc.html}</td>
         <td></td>
         <td><span class="tag ${status.toLowerCase()}${expired ? " expired" : ""}">${label}</span></td>
-        <td>${status === "Open" ? `<button class="small ghost" data-cancel="${o.id}">Cancel</button>` : ""}${fus.has(o.id) ? "" : flipButton(o)}</td>
+        <td>${status === "Open" ? `<button class="small ghost" data-cancel="${g.map((x) => x.id).join(",")}">Cancel</button>` : ""}${fus.has(o.id) || g.length > 1 ? "" : flipButton(o)}</td>
       </tr>`;
     })
     .join("");
@@ -3750,7 +3766,7 @@ function paintOrders() {
   renderLadder();
   renderAlloc();
   for (const b of document.querySelectorAll("[data-cancel]")) {
-    b.onclick = () => cancelOrder(Number(b.dataset.cancel));
+    b.onclick = () => cancelOrder(b.dataset.cancel.split(",").map(Number));
   }
 }
 
@@ -3930,17 +3946,19 @@ async function placeOrder({ single = false } = {}) {
   if (placed) askNotify();
 }
 
-async function cancelOrder(id) {
+/** `ids`: one order, or the orders of one row (same price): each is its own order on chain, cancelled one by one. */
+async function cancelOrder(ids) {
+  const many = ids.length > 1;
   if (
     !(await ask({
-      title: `Cancel order #${id}?`,
-      lede: "The unfilled amount returns to your available balance right away and keeps earning on Blend.",
-      confirm: "Cancel order",
-      back: "Keep order",
+      title: many ? `Cancel ${ids.length} orders at this price?` : `Cancel order #${ids[0]}?`,
+      lede: `The unfilled amount returns to your available balance right away and keeps earning on Blend.${many ? ` On chain these are ${ids.length} separate orders (${ids.map((i) => `#${i}`).join(", ")}), so you'll sign ${ids.length} cancellations.` : ""}`,
+      confirm: many ? "Cancel orders" : "Cancel order",
+      back: many ? "Keep orders" : "Keep order",
     }))
   )
     return;
-  await call(vault, "cancel_order", [u32(id)], `Cancel #${id}`, VAULT_ERRORS);
+  for (const id of ids) if (!(await call(vault, "cancel_order", [u32(id)], `Cancel #${id}`, VAULT_ERRORS))) return;
 }
 
 
@@ -6064,9 +6082,9 @@ function paintSellOrders() {
   const now = Date.now() / 1000;
   const apr = waitApr(BASE.addr); // null for a coin that is not on Blend: its orders earn nothing while they wait
   let openCount = 0;
-  const html = [...lastSell.rows]
-    .reverse()
-    .map((o) => {
+  const html = groupSamePrice([...lastSell.rows].reverse(), (o) => samePriceKey(o, now))
+    .map((g) => {
+      const o = mergeOrders(g);
       const status = Array.isArray(o.status) ? o.status[0] : o.status?.tag || String(o.status);
       const expired = status === "Open" && Number(o.expiry) < now;
       if (status === "Open" && !expired) openCount++;
@@ -6079,10 +6097,10 @@ function paintSellOrders() {
         const better = (got / sellPrice(BigInt(o.limit_price)) - 1) * 100;
         avg = `${px4(got)}${BigInt(o.limit_price) >= DCA_NO_LIMIT ? "" : ` <span class="muted">${better.toFixed(1)}% better</span>`}`;
       }
-      const wc = waitCell(SV.vault, o, BS, apr, now);
+      const wc = waitCellOf(SV.vault, g, BS, apr, now);
       const d = dcaCells(o, BS, true, status === "Open" && !expired);
       return `<tr class="${status === "Open" && !expired ? "is-open" : "is-done"}">
-        <td>#${o.id}</td>
+        <td>${groupCell(g)}</td>
         <td>${d ? d.amt : `${fmt(o.amount_in, 2)} ${BS}`}</td>
         <td>${d ? d.lim : BigInt(o.trigger_price || 0) > 0n ? `<span class="tag stop">Stop</span> ≤ ${px4(sellPrice(BigInt(o.trigger_price)))}<span class="then-note">not below ${px4(sellPrice(BigInt(o.limit_price)))}</span>` : `≥ ${px4(sellPrice(BigInt(o.limit_price)))}`}</td>
         <td><div class="bar"><span style="width:${pct}%"></span></div>${d ? d.prog : `${pct}%`}<span class="muted">${fmt(o.filled_out, outDp(2))} ${SV.out.sym}</span></td>
@@ -6090,7 +6108,7 @@ function paintSellOrders() {
         <td>${wc.html}</td>
         <td></td>
         <td><span class="tag ${status.toLowerCase()}${expired ? " expired" : ""}">${esc(label)}</span></td>
-        <td>${status === "Open" ? `<button class="small ghost" data-sv-cancel="${o.id}">Cancel</button>` : ""}</td>
+        <td>${status === "Open" ? `<button class="small ghost" data-sv-cancel="${g.map((x) => x.id).join(",")}">Cancel</button>` : ""}</td>
       </tr>`;
     })
     .join("");
@@ -6100,7 +6118,7 @@ function paintSellOrders() {
       : `≈ Estimated ${BS} interest the order's ${BS} earned on Blend while it waited, from when you placed it until it sold or was cancelled (a partial fill leaves less waiting). Uses today's rate, so it is approximate.`;
   $("sv-count").textContent = `(${openCount})`;
   $("sv-orders").innerHTML = `<table><thead><tr><th>#</th><th>Amount</th><th>Price</th><th>Sold</th><th>Avg. price</th><th>Earned waiting ${tip(waitTip)}</th><th></th><th>Status</th><th></th></tr></thead><tbody>${html}</tbody></table>`;
-  for (const b of document.querySelectorAll("[data-sv-cancel]")) b.onclick = () => cancelSell(Number(b.dataset.svCancel));
+  for (const b of document.querySelectorAll("[data-sv-cancel]")) b.onclick = () => cancelSell(b.dataset.svCancel.split(",").map(Number));
 }
 
 async function svCall(method, args, label) {
@@ -6272,17 +6290,19 @@ async function placeSellLadder(amount, price, price2, impactBps) {
     askNotify();
   }
 }
-async function cancelSell(id) {
+/** `ids`: one order, or the orders of one row (same price): each is its own order on chain, cancelled one by one. */
+async function cancelSell(ids) {
+  const many = ids.length > 1;
   if (
     !(await ask({
-      title: `Cancel sell order #${id}?`,
-      lede: `The unsold ${BS} returns to your available balance right away${XB ? "" : " and keeps earning on Blend"}.`,
-      confirm: "Cancel order",
-      back: "Keep order",
+      title: many ? `Cancel ${ids.length} sell orders at this price?` : `Cancel sell order #${ids[0]}?`,
+      lede: `The unsold ${BS} returns to your available balance right away${XB ? "" : " and keeps earning on Blend"}.${many ? ` On chain these are ${ids.length} separate orders (${ids.map((i) => `#${i}`).join(", ")}), so you'll sign ${ids.length} cancellations.` : ""}`,
+      confirm: many ? "Cancel orders" : "Cancel order",
+      back: many ? "Keep orders" : "Keep order",
     }))
   )
     return;
-  await svCall("cancel_order", [u32(id)], `Cancel sell #${id}`);
+  for (const id of ids) if (!(await svCall("cancel_order", [u32(id)], `Cancel sell #${id}`))) return;
 }
 
 // Update when the Sell page opens, when the wallet connects, and regularly
