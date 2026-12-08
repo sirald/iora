@@ -34,9 +34,13 @@ and withdraw, interest included.
    earning; otherwise it waits in the vault.
 3. **Place an order.** "Sell this token, buy that one, at this price or better." The amount is reserved for the order
    and keeps earning. An order stays open until it fills or the owner cancels it.
-4. **A keeper fills it.** Filling is open to anyone. When the limit can be met, the vault takes the fill amount out of
-   Blend, has it traded, counts what came back and keeps it (or sends it to the owner's wallet, if the owner chose
-   that). If less came back than the limit promises, the whole transaction reverts.
+4. **A keeper fills it.** A keeper is a bot that watches open orders and sends the fill when the market can meet the
+   limit. Anyone may run one, but a keeper cannot move the funds itself: it can only ask the vault to fill the order
+   and suggest the route. In that single transaction the vault takes the amount out of the lending pool (if it was
+   there), swaps it, checks that what came back meets the limit and keeps the result in the vault (or sends it to the
+   owner's wallet, if the owner chose that). The keeper's small fill fee can only come from what is above the limit,
+   never from the amount the limit promises. If the swap would bring back less than the limit promises, the fill fails
+   as a whole: the funds stay in the vault and the order stays open for a later fill.
 
 An order can be filled in four ways, and the same rules hold for each:
 
