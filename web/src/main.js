@@ -2025,33 +2025,7 @@ if (XB) {
   for (const el of document.querySelectorAll('[data-view-pane="sell"] .tb-stat, [data-view-pane="sell"] .tb-earn')) {
     if (el.querySelector("#sv-util, #sv-apr")) el.hidden = true;
   }
-  const warn = $("sv-warn");
-  // Iora's own test tokens (iBTC…) say what they are; "earns no interest yet" until the Blend pool lists them.
-  const xbNote = (listed) => {
-    const blurb = coinBlurb(BS);
-    if (blurb)
-      return `<b>${esc(blurb)}.</b> ${
-        listed
-          ? `${esc(BS)} earns interest on Blend while your orders wait, and so does your USDC.`
-          : `${esc(BS)} earns no interest yet: it is not in the Blend pool yet, so it waits in your vault as it is; your USDC still earns while buy orders wait.`
-      } Test tokens have no real value.`;
-    return `<b>${esc(BS)} earns no interest.</b> It is not in the Blend pool, so ${esc(BS)} waits in your vault as it is; your USDC still earns while buy orders wait. This test pool is small and its price is not a real market price, so keep orders to a few USDC.`;
-  };
-  if (warn) {
-    warn.innerHTML = xbNote(false);
-    warn.classList.add("xb-note");
-    warn.hidden = false;
-    const bar = document.querySelector('[data-view-pane="vault"] .pairsel');
-    const sec = bar && bar.closest("section");
-    if (sec) {
-      const c = warn.cloneNode(true);
-      c.removeAttribute("id");
-      sec.after(c);
-    }
-    inBlend(BASE.addr).then((listed) => {
-      if (listed) for (const el of document.querySelectorAll(".xb-note")) el.innerHTML = xbNote(true);
-    }, () => {});
-  }
+  // No note under the pair picker for these coins (user decision, 8 Dec 2026).
 }
 
 /** Version 7 look: single-vault headings and the "keep the output in the vault" option. */
