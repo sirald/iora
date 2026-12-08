@@ -28,6 +28,7 @@ The app and the keeper read through several servers.
 | Mover | `contracts/mover` | `CAH2LZA7HE254ND5E6Y5PCXBZMZW3ILAWDYTMLNYCY674TRKEVE6AAZI` | 27 Nov 2026 |
 | USDC exchange (testnet only) | `contracts/usdc-exchange` | `CARNY3MIP5MWSTM5IMQCDDQGNNMUR5UR5VZRGBXSC6NQCV74KWFAAKTT` | 27 Nov 2026 |
 | Blend oracle adapter | `contracts/blend-oracle` | `CCSZNMAXTNMIZNGDBLIZYKLOZG3LYKSIXCYC7GKWLOBLSMUPX7MKPHDF` | 26 Nov 2026 |
+| Batch (the keeper's batched fills) | `contracts/batch` | `CC4XOTC5SYPKNG5Q3AB3VCDVPXJMKGLTIRPDMKQSAG32HHVTFY476RTF` | 22 Nov 2026 |
 
 Vaults are not listed: each owner's vault is deployed by the factory (`vault_of(owner)` returns it), and every vault
 runs the code hash the factory was created with.
@@ -54,12 +55,19 @@ rustc 1.99.1, the toolchain pinned in `rust-toolchain.toml`) on 7 December 2026.
 | Mover | `eb5a34b6faf905a6c3cd26a55796d9d7a3b7b8abd2328ee42dda77b89873ed77` | `eb5a34b6faf905a6c3cd26a55796d9d7a3b7b8abd2328ee42dda77b89873ed77` | same |
 | USDC exchange | `ba2342f5a497309d07a40077b70ac928e7365c4b67ad09204b8c3faa8f0fb840` | `ba2342f5a497309d07a40077b70ac928e7365c4b67ad09204b8c3faa8f0fb840` | same |
 | Blend oracle adapter | `c9f435fb2bcc33676fcf2abc0e59e27217ceb607ca1873aef27390298a712f5a` | `c9f435fb2bcc33676fcf2abc0e59e27217ceb607ca1873aef27390298a712f5a` | same |
+| Batch | `d66e32d0d03b3e75c4c1299ab5d3150bec568b349d0537580ad5c4e214ac42d5` | `e452fb1cf63709fe781272f60f347d3f7f12455988a8919dccd0752a0212400f` | same source, older SDK |
 | Filler | `21cf0095472a4e3fbb2b3fcb2a0af34d10f93556223711faf03a2bf0ac9d7a2c` | `b6a5f0fcedf839e7fe67d143c337e418d9030a684a1c31550b6840895bce22e8` | **differs** |
 
-Why the filler differs: it was deployed on 24 November 2026 from the same source, built with soroban-sdk 23.5.3. On 27
-November the contracts moved to soroban-sdk 30.0.0 (API changes only, no change in the filler's logic), which changes
-the compiled bytes. The filler will be redeployed from a tagged release; until then its hash cannot be reproduced from
-this repository's current state.
+Why the batch hash differs from today's build: the batch was deployed on 22 November 2026, before the contracts moved
+from soroban-sdk 23.5.3 to 30.0.0 (27 November), and its source has not changed since. Building the 22 November
+commit with its own lockfile (soroban-sdk 23.5.3) and Stellar CLI 28.1.0 gives exactly the hash on chain
+(checked 8 December 2026).
+
+Why the filler differs: it was deployed on 24 November 2026, built with soroban-sdk 23.5.3. On 27 November the
+contracts moved to soroban-sdk 30.0.0 (API changes only, no change in the filler's logic), which changes the compiled
+bytes. Unlike the batch, rebuilding the 24 and 25 November commits with their own lockfile and Stellar CLI 28.1.0 does
+not give the hash on chain either (it gives `658561fe…`), so the deployed filler cannot be matched to a commit of this
+repository. It will be redeployed from a tagged release.
 
 ### Checking it yourself
 
