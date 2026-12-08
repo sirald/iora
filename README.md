@@ -1,8 +1,6 @@
 # Iora
 
-**Interest On Resting Assets: limit orders that earn while they wait, on Stellar.**
-
-Runs on Stellar testnet. The contracts have not been independently audited yet.
+**Interest On Resting Assets: limit orders that earn while they wait.**
 
 **[Live app (testnet)](https://iorafi.com/app.html)** · [Website](https://iorafi.com) · [All docs](docs/README.md)
 
