@@ -49,6 +49,12 @@ rules (see [DEPLOYMENTS.md](DEPLOYMENTS.md)).
 
 - The vault list's buckets became chains with no cap, so a bucket cannot be filled to stop owners from opening a vault.
 
+### Batch — 22 November 2026
+
+- `contracts/batch`: `fill_many` calls the vaults' open `execute` for a list of fills in one transaction; a fill that
+  fails is undone on its own and the others go through. It holds no funds, keeps no state and has no privileges. The
+  keeper sends fills that are ready at the same time through it, up to 5 per transaction.
+
 ### Vault 8 — 17 November 2026
 
 - **One multi-asset vault per owner** instead of a buy vault and a sell vault per pair.

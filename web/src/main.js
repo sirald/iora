@@ -5951,8 +5951,9 @@ async function collectHeld() {
 
 // Sell order type: "tp" = sell when the price rises (take profit), "sl" = sell if the price falls (stop loss, version 3 vaults)
 const SVT = { type: "tp" };
-// The stop loss trigger is read from Blend's price oracle. The testnet oracle gives a fixed price, so it does
-// not work there; a mainnet build turns it on with VITE_STOP_LOSS=1.
+// The stop loss trigger is read from Blend's price oracle (Iora's adapter, backed by Reflector's live prices).
+// It stays off during the testnet beta until it has been tested more against the live oracle; VITE_STOP_LOSS=1
+// turns it on.
 const STOP_LOSS = import.meta.env.VITE_STOP_LOSS === "1";
 const SL_SLIP = 3; // largest slippage accepted after the trigger for a stop loss (%)
 /** Stop loss: trigger and worst price (both in the sell vault's unit, XLM for 1 USDC). */

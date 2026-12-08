@@ -1,5 +1,6 @@
 #![no_std]
-//! Iora batch filler (EXPERIMENTAL, not used by the keeper or the site yet).
+//! Iora batch filler. The keeper sends fills that are ready at the same time through it (`BATCH` in
+//! testnet/batch.env); the site does not use it.
 //!
 //! A Soroban transaction carries a single contract call, so a keeper account can fill one order per ledger. This
 //! contract takes a list of fills and calls `execute` on each vault in turn, so one transaction fills several

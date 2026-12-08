@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Outside check for the Iora keeper: alarms when status.json's heartbeat is too old, when the keeper's
 # systemd service is not active, or when RPC / scans keep failing. Runs nothing on the network except
-# the Telegram alert itself. PREPARED ONLY: install it by hand (see iora-keeper-heartbeat.timer).
+# the Telegram alert itself. Installed by hand on the keeper's server (see iora-keeper-heartbeat.timer).
 #
 #   keeper/monitor/check-heartbeat.sh [path/to/status.json]
 #

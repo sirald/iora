@@ -74,8 +74,8 @@ To stop: `systemctl disable --now iora-blend-borrower.timer`. The open position 
 The same program can also borrow XLM and Iora's coins iBTC, iETH, iSOL, iAVAX and iXRP, so that each of them earns
 interest.
 
-**Targets.** `targets.json` gives each coin a **target supply APR**. The values were chosen from real-market rates of
-2026-11-27 (see the side-session note `faiz-hedefleri.md`):
+**Targets.** `targets.json` gives each coin a **target supply APR**. The values were chosen from real-market lending rates of
+27 November 2026 (DefiLlama):
 
 | Coin | Target supply APR |
 |---|---|
@@ -108,8 +108,8 @@ floor of 0.1, below `util`.
 - **Limits.** `maxDebtUsd` per coin; `MULTI_TARGET_HF` for new borrows. Below `MULTI_MIN_HF` the bot repays, largest
   effective liability first. It never borrows a coin past its `max_util`. When a price is missing or stale it does
   nothing.
-- **Inactive reserves.** A coin that is not an active reserve is skipped. Iora's coins become reserves after
-  2026-12-04T19:58Z (`scripts/apply-blend-rates.sh`), so until then only XLM is handled.
+- **Inactive reserves.** A coin that is not an active reserve of the pool is skipped, so a coin can be listed in
+  `targets.json` before it is added to the pool (`scripts/apply-blend-rates.sh`).
 
 **Run it as a second account.** Use `/etc/iora/borrower-multi.env` with `USDC_STEP=off`, and the units
 `iora-blend-borrower-multi.service` / `.timer`. This keeps the USDC bot's health factor and XLM collateral as they

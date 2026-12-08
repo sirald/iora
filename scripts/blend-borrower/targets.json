@@ -1,5 +1,5 @@
 {
-  "note": "Target supply APRs per coin (side-session note faiz-hedefleri.md, real-market rates of 2026-11-27 from DefiLlama). supplyApr / maxBorrowApr as fractions, USD amounts. USDC is not here: the USDC step (UTIL_TARGET) handles it.",
+  "note": "Target supply APRs per coin (real-market lending rates of 2026-11-27 from DefiLlama). supplyApr / maxBorrowApr as fractions, USD amounts. USDC is not here: the USDC step (UTIL_TARGET) handles it.",
   "collateral": { "coin": "iBTC", "targetUsd": 20000 },
   "coins": {
     "XLM":   { "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC", "supplyApr": 0.0001, "maxBorrowApr": 0.01,  "maxDebtUsd": 1500, "supplyUsd": 0 },

@@ -1,6 +1,6 @@
 # Iora price bot (testnet)
 
-Testnet's own USDC/XLM pools are far from the real XLM price:
+Testnet's own USDC/XLM pools are far from the real XLM price (November 2026):
 - Soroswap ~0.60 USD
 - Aquarius standard pools ~0.37–0.63 USD
 - Reflector (the real price) ~0.127 USD
