@@ -5296,22 +5296,38 @@ document.addEventListener("click", (e) => {
 async function flipToSell(bought, buyPx) {
   if (!SV.factory || !me || busy) return;
   if (walletXlm === null) await refresh();
-  const room = walletXlm !== null ? walletXlm - BASE_KEEP : bought;
-  const amount = bought < room ? bought : room;
-  if (amount <= 0n) return log(`Your wallet needs more than ${fmt(XLM_KEEP, 0)} ${BS} to move any into the sell vault (that much stays for network fees).`, "err");
+  // One vault: a filled buy leaves the coin in the vault, so it is sold from there; only a shortfall comes from the wallet.
+  if (oneVault()) await refreshSell();
+  const inVault = oneVault() && SV.free !== null && SV.free > 0n ? (SV.free < bought ? SV.free : bought) : 0n;
+  const need = bought - inVault;
+  const room = walletXlm !== null ? walletXlm - BASE_KEEP : need;
+  const fromWallet = need <= 0n || room <= 0n ? 0n : need < room ? need : room;
+  const amount = inVault + fromWallet;
+  if (amount <= 0n)
+    return log(
+      BASE_KEEP > 0n
+        ? `Your wallet needs more than ${fmt(BASE_KEEP, 0)} ${BS} to move any into the sell vault (that much stays for network fees).`
+        : `There is no ${BS} to sell: your vault and your wallet hold none.`,
+      "err",
+    );
   const sv = await sellVaultOf();
-  const steps = (sv ? 0 : 1) + 2;
+  const steps = (sv ? 0 : 1) + (fromWallet > 0n ? 1 : 0) + 1;
   let pct = 10;
   const pxAt = (p) => buyPx * (1 + p / 100);
+  const short = amount < bought ? ` <span class="muted">(of ${fmt(bought, 2)}${BASE_KEEP > 0n && fromWallet > 0n ? `; ${fmt(BASE_KEEP, 0)} ${BS} stays for fees` : ""})</span>` : "";
   const rows = [
     ["Bought at", `${px4(buyPx)} USDC per ${BS}`],
-    ["Move to sell vault", `${fmt(amount, 2)} ${BS}${amount < bought ? ` <span class="muted">(of ${fmt(bought, 2)}; ${fmt(XLM_KEEP, 0)} ${BS} stays for fees)</span>` : ""}`],
+    fromWallet > 0n
+      ? ["Move to sell vault", `${fmt(fromWallet, 2)} ${BS}${inVault > 0n ? ` <span class="muted">(+ ${fmt(inVault, 2)} already in your vault)</span>` : short}`]
+      : ["Sell from your vault", `${fmt(amount, 2)} ${BS}${short}`],
     [`Sell when 1 ${BS} is at`, `<div class="chips" id="flip-chips">${[5, 10, 20].map((p) => `<button type="button" data-pct="${p}" aria-pressed="${p === pct}">+${p}%</button>`).join("")}</div>`],
     ["Sell price", `<b id="flip-px"></b>`],
     ["You receive at least", `<b id="flip-out"></b>`],
   ];
   const notes = [
-    `You'll sign ${steps} transactions: ${sv ? "" : "open your sell vault, "}deposit the ${BS}, then place the sell order.`,
+    steps === 1
+      ? `You'll sign 1 transaction: the sell order.`
+      : `You'll sign ${steps} transactions: ${sv ? "" : "open your sell vault, "}${fromWallet > 0n ? `deposit the ${BS}, ` : ""}then place the sell order.`,
     `${XB ? "" : `Until it sells, the ${BS} earns interest on Blend. `}${LEAVE_NOTE}`,
   ];
   const paint = () => {
@@ -5320,7 +5336,7 @@ async function flipToSell(bought, buyPx) {
     $("flip-out").textContent = `${fmt(minOut(amount, sellLimit(pu)), 2)} USDC`;
     for (const c of document.querySelectorAll("#flip-chips [data-pct]")) c.setAttribute("aria-pressed", String(Number(c.dataset.pct) === pct));
   };
-  const answer = ask({ title: "Sell it higher", lede: `Your buy order filled. Put that ${BS} to work: it earns on Blend until it sells above what you paid.`, rows, notes, confirm: "Continue" });
+  const answer = ask({ title: "Sell it higher", lede: XB ? `Your buy order filled. Sell that ${BS} above what you paid.` : `Your buy order filled. Put that ${BS} to work: it earns on Blend until it sells above what you paid.`, rows, notes, confirm: "Continue" });
   paint();
   for (const c of document.querySelectorAll("#flip-chips [data-pct]")) {
     c.onclick = (ev) => {
@@ -5337,13 +5353,14 @@ async function flipToSell(bought, buyPx) {
   }
   await refreshSell();
   if (!SV.vault) return log("Could not find your sell vault. Open the Sell vault page and try again.", "err");
-  if (!(await call(SV.vault, "deposit", [i128(amount)], `Deposit ${fmt(amount, 2)} ${BS}`, SELL_ERRORS))) return;
+  if (fromWallet > 0n && !(await call(SV.vault, "deposit", [i128(fromWallet)], `Deposit ${fmt(fromWallet, 2)} ${BS}`, SELL_ERRORS))) return;
   const pu = toUnits(pxAt(pct).toFixed(7));
   const limit = sellLimit(pu);
   // Not all of the deposit may be tied to the order (the rounding margin stays in the vault).
   const canOrder = await roomIn(SV.vault);
   const size = canOrder !== null && canOrder < amount ? canOrder : amount;
-  if (size < MIN_ORDER) return log("The deposit arrived, but it is too small to place a sell order.", "err");
+  if (XB ? (size * pu) / U < MIN_ORDER : size < MIN_ORDER)
+    return log(fromWallet > 0n ? "The deposit arrived, but it is too small to place a sell order." : XB ? "That is too small for a sell order (the smallest is worth 0.1 USDC)." : `That is too small for a sell order (the smallest is 0.1 ${BS}).`, "err");
   const minFill = size / 4n >= (XB ? 1000n : U) ? size / 4n : size;
   await vaultVersion(SV.vault).catch(() => 0);
   const expiry = expiryOf(SV.vault, OLD_VAULT_DAYS);
@@ -5351,7 +5368,7 @@ async function flipToSell(bought, buyPx) {
   await refreshSell();
   await refresh();
   if (placed) {
-    log(`Sell order placed: ${fmt(size, 2)} ${BS} at ${px4(pxAt(pct))} USDC or more. It earns on Blend while it waits.`, "ok");
+    log(`Sell order placed: ${fmt(size, 2)} ${BS} at ${px4(pxAt(pct))} USDC or more.${XB ? "" : " It earns on Blend while it waits."}`, "ok");
     askNotify();
   }
 }
