@@ -144,21 +144,12 @@ export function decideMulti(state, targets, cfg) {
       notes.push(`multi: ${k} has no fresh oracle price: skipped`);
       continue;
     }
-    let supplied = s.supplied;
-    let borrowed = s.borrowed;
-    const wantSup = (t.supplyUsd ?? 0) / s.price - s.ownSupply;
-    if (wantSup > 0) {
-      const add = Math.min(wantSup, wallet[k]);
-      if (add > 0 && usd(k, add) >= cfg.minActionUsd) {
-        requests.push({ coin: k, kind: "supply", amount: add });
-        wallet[k] -= add;
-        supplied += add;
-      }
-    }
     if (t.borrow === false) {
       // Off the borrow list ("borrow": false in targets.json): no new debt, and the bot's own debt is repaid in full,
       // so the position is closed and frees one of Blend's position slots. A little more than the debt read is sent
-      // (interest grows until the transaction lands); Blend repays the whole debt and refunds the rest.
+      // (interest grows until the transaction lands); Blend repays the whole debt and refunds the rest. Nothing is
+      // supplied for such a coin (nobody borrows it, so a supply would earn nothing), and this comes before the
+      // supply step so the wallet's coins go to the debt.
       if (s.ownDebt > 0) {
         const amount = Math.min(s.ownDebt * 1.001, wallet[k]);
         if (amount > 0) {
@@ -170,6 +161,17 @@ export function decideMulti(state, targets, cfg) {
         else notes.push(`multi: ${k}: off the borrow list: repaying all of the bot's debt`);
       } else notes.push(`multi: ${k}: off the borrow list: no debt`);
       continue;
+    }
+    let supplied = s.supplied;
+    let borrowed = s.borrowed;
+    const wantSup = (t.supplyUsd ?? 0) / s.price - s.ownSupply;
+    if (wantSup > 0) {
+      const add = Math.min(wantSup, wallet[k]);
+      if (add > 0 && usd(k, add) >= cfg.minActionUsd) {
+        requests.push({ coin: k, kind: "supply", amount: add });
+        wallet[k] -= add;
+        supplied += add;
+      }
     }
     if (!(supplied > 0)) {
       notes.push(`multi: ${k}: nothing supplied in the pool: nothing to borrow`);
