@@ -4376,9 +4376,11 @@ async function loadPool() {
           const main = p.sym === "XLM";
           const tag = main ? null : interestTag(p.sym, listed[PAIRS.indexOf(p)]);
           const blurb = main ? null : coinBlurb(p.sym);
+          // Only warnings are shown under the pair (a busy pool, a coin that earns nothing, a thin test pool).
+          const tags = main ? (u && u.busy) || "" : `${tag.warn ? `<span class="warn">${esc(tag.text)}</span>` : ""}${blurb ? "" : `<span class="warn">Thin test pool</span>`}`;
           rowsMk.push(`<tr data-base="${esc(p.sym)}">
             <td><div class="mk-pair">${coinI(p.sym)}<b>${esc(p.sym)}</b><span aria-hidden="true">/</span><i class="coin usdc" aria-hidden="true"></i><b>USDC</b></div>
-              <div class="mk-tags"><span>Limit buy and sell</span>${main ? `<span>USDC and XLM earn on Blend</span>${(u && u.busy) || ""}` : `<span>USDC earns on Blend</span><span${tag.warn ? ' class="warn"' : ""}>${esc(tag.text)}</span>${blurb ? `<span>${esc(blurb)}</span>` : `<span class="warn">Thin test pool</span>`}`}</div></td>
+              ${tags ? `<div class="mk-tags">${tags}</div>` : ""}</td>
             <td><span class="mk-bprice" data-tok="${p.token}">—</span><small>USDC per ${esc(p.sym)}</small></td>
             <td class="pos">${u ? u.rate : "—"}<small>a year on waiting USDC${main && x ? `, ${x.rate} on XLM` : ""}</small></td>
             <td>${u ? u.avail : "—"}<small>${u ? u.of : ""}</small></td>
