@@ -2,9 +2,7 @@
 
 **Interest On Resting Assets: limit orders that earn while they wait, on Stellar.**
 
-[![CI](https://github.com/sirald/iora/actions/workflows/ci.yml/badge.svg)](https://github.com/sirald/iora/actions/workflows/ci.yml)
-![Network: Stellar testnet](https://img.shields.io/badge/network-Stellar%20testnet-blue)
-![Audit: none yet](https://img.shields.io/badge/audit-none%20yet-orange)
+Runs on Stellar testnet. The contracts have not been independently audited yet.
 
 **[Live app (testnet)](https://iorafi.com/app.html)** · [Website](https://iorafi.com) · [All docs](docs/README.md)
 
