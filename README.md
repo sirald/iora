@@ -13,9 +13,9 @@
   [Incident response](docs/INCIDENT-RESPONSE.md)
 
 Iora is a non-custodial limit order app on Stellar (Soroban). You place a limit order as you would on an exchange. Until
-the order fills, the funds behind it are supplied to a [Blend](https://blend.capital) lending pool and earn interest.
-When the price reaches your limit, your vault withdraws from Blend, swaps and keeps the result, all in one atomic
-transaction. Iora's keeper compares the routes it knows and takes the one that returns the most; the contract itself
+the order fills, the funds behind it are supplied to a [Blend](https://blend.capital) lending pool and earn interest
+(for assets the pool supports). When the price reaches your limit, your vault takes the funds out of Blend, swaps them
+and keeps the result, all in one transaction. Iora's keeper compares the routes it knows and takes the one that returns the most; the contract itself
 guarantees only your limit.
 
 > **Status:** testnet beta, invite-only. The contracts have not been independently audited. Do not use real funds.
@@ -24,7 +24,7 @@ guarantees only your limit.
 
 A limit order leaves your money idle until the price comes to you, which can take days or weeks. Iora keeps that money
 supplied to a lending pool, so it earns interest until the moment it is spent. If the price never comes, you cancel
-and withdraw, interest included.
+and withdraw, with the interest it earned.
 
 ## How it works
 
@@ -33,7 +33,7 @@ and withdraw, interest included.
 2. **Deposit.** Any supported asset. If the lending pool has a market for it, it is supplied there at once and starts
    earning; otherwise it waits in the vault.
 3. **Place an order.** "Sell this token, buy that one, at this price or better." The amount is reserved for the order
-   and keeps earning. An order stays open until it fills or the owner cancels it.
+   and keeps earning if it was earning before. An order stays open until it fills or the owner cancels it.
 4. **A keeper fills it.** A keeper is a bot that watches open orders and sends the fill when the market can meet the
    limit. Anyone may run one, but a keeper cannot move the funds itself: it can only ask the vault to fill the order
    and suggest the route. In that single transaction the vault takes the amount out of the lending pool (if it was
@@ -54,7 +54,7 @@ An order can be filled in four ways, and the same rules hold for each:
 What the contract enforces on every fill:
 
 - **The owner's price is the floor.** The vault computes the minimum output from the limit price and checks the amount
-  it actually received. Anything less reverts.
+  it actually received. If it is less, the whole fill is undone.
 - **The caller cannot redirect funds.** Whoever fills an order chooses the order, the fill amount, where the fill comes
   from and the address that receives the fill fee. The tokens, the recipient and the limit were fixed when the owner
   signed the order.
@@ -68,8 +68,8 @@ What the contract enforces on every fill:
 
 Order types: limit orders in both directions, partial fills with a minimum fill size, scaled orders (several limit
 orders across a price range), scheduled orders (DCA, with the schedule enforced by the vault), take profit (a buy that
-opens its own sell order when it fills) and stop orders driven by the Blend pool's oracle (switched off in the app on
-testnet, where the oracle price is fixed).
+opens its own sell order when it fills) and stop orders driven by the Blend pool's oracle (in the contract, but
+switched off in the app for now).
 
 The app has **Markets**, **Trade** (limit, market, scaled and DCA orders, buy and sell), **Portfolio**,
 **Lend & Borrow** (direct Blend positions from your wallet) and **Test funds** pages.
@@ -88,7 +88,7 @@ live in environment files on the machines that run the code.
 | `contracts/mover` | Moves a whole vault (balances and open orders) to the owner's vault of a newer factory in one transaction. No state, no admin, never holds funds |
 | `contracts/usdc-exchange` | Testnet only: swaps Blend's old test USDC 1:1 for Circle's testnet USDC, with a per-wallet cap |
 | `contracts/blend-oracle` | A SEP-40 price feed for Iora's testnet Blend pool, backed by the Reflector oracle |
-| `contracts/batch` | Experimental: several `execute` fills in one transaction. Not used in production |
+| `contracts/batch` | Several `execute` fills in one transaction. The keeper sends fills that are ready at the same time through it (`testnet/batch.env`) |
 | `contracts/order-vault`, `contracts/vault-factory` | Earlier two-vault design. Still deployed on testnet; not used for new vaults |
 | `keeper/` | The keeper (Node.js): scans every vault, compares routes across the venues it knows, crosses opposite orders, fills, extends storage TTL. Tests in `keeper/test/` |
 | `keeper/monitor/` | Heartbeat check (systemd timer) that alarms when the keeper stops or stalls |
@@ -320,8 +320,8 @@ a keeper fills only what has stayed fillable for about a minute, as a backup to 
 | A token that is not on the allowed list | Order rejected with error 27; accepted after the guardian added the token |
 | A token that is not on Blend | The whole balance could be placed into an order and withdrawn (no buffer) |
 
-Not verified yet: an independent audit, behaviour with a production oracle (the testnet oracle returns fixed prices),
-and more than one independent keeper.
+Not verified yet: an independent audit, behaviour with mainnet prices and liquidity, and more than one independent
+keeper.
 
 ## Roadmap
 
@@ -331,7 +331,7 @@ and more than one independent keeper.
 - [ ] Open testnet: no invite; a guide for running your own keeper
 - [ ] Independent security audit of the vault, factory and filler contracts, report published
 - [ ] Mainnet, only after the audit
-- [ ] Later: Iora's own lending pools once liquidity allows, cross-chain orders, limit orders for tokenized stocks
+- [ ] Later: a lending protocol of Iora's own once liquidity allows, cross-chain orders, limit orders for tokenized stocks
       (the cash behind a buy order earns while it waits; a share itself earns only if a lending pool lists it), more
       pairs, integrations
 
