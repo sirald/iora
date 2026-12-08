@@ -11,8 +11,9 @@ Iora keeps its own pools at the real (Reflector) price instead, and this bot loo
   - It is an Aquarius *concentrated* pool with a 30 bps fee and full-range liquidity, so it prices like a
     constant-product pool.
   - The router accepts only 10, 30 and 100 bps for standard pools, and all three already exist for USDC/XLM.
-- **iBTC, iETH, iSOL, iAVAX, iXRP**: Iora's own coins (`scripts/create-iora-coins.sh`, addresses in
-  `testnet/iora-coins.env`). Each has a Soroswap pair against Circle USDC.
+- **iBTC, iETH, iSOL, iAVAX**: Iora's own coins (`scripts/create-iora-coins.sh`, addresses in
+  `testnet/iora-coins.env`). Each has a Soroswap pair against Circle USDC. iXRP was taken off the site on
+  8 December 2026, and `make-pools.sh` leaves it out (`RETIRED`).
 
 The filler, the keeper and the web reach these pools through the routers: Aquarius `get_pools` / `estimate_swap` /
 `swap` with the pool index, and Soroswap as any pair.

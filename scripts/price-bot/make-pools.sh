@@ -11,6 +11,8 @@ source scripts/blend-rates.sh
 SOROSWAP_ROUTER=$(grep '^ROUTER=' testnet/addr.env | cut -d= -f2 | tr -d '\r')
 USDC_ISSUER=$(grep '^USDC_ISSUER=' testnet/addr.env | cut -d= -f2 | tr -d '\r')
 OUT=scripts/price-bot/pools.json
+# Coins taken off the site: the bot no longer keeps their pools at the price (iXRP: user decision, 8 Dec 2026).
+RETIRED=" iXRP "
 {
   echo "{"
   echo "  \"note\": \"made by scripts/price-bot/make-pools.sh from testnet/ref-pool.env and testnet/iora-coins.env\","
@@ -18,6 +20,7 @@ OUT=scripts/price-bot/pools.json
   echo "  \"pools\": ["
   echo -n "    {\"name\": \"XLM\", \"venue\": \"aquarius\", \"router\": \"$AQUA_ROUTER\", \"pool\": \"$REF_POOL\", \"poolIndex\": \"$REF_POOL_INDEX\", \"token\": \"$XLM\", \"native\": true}"
   for s in $COIN_SYMBOLS; do
+    case "$RETIRED" in *" $s "*) echo "skip $s: taken off the site (RETIRED)" >&2; continue ;; esac
     pv=${s}_PAIR
     [ -n "${!s}" ] && [ -n "${!pv}" ] || { echo "skip $s: no coin or pair in testnet/iora-coins.env" >&2; continue; }
     echo ","
