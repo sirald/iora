@@ -4,14 +4,14 @@ Your vault is a smart contract deployed for you by the Iora factory. Its address
 so each wallet has exactly one vault (per factory version) and it can always be found again. Only your wallet can
 deposit, withdraw, place or cancel orders.
 
-Iora never pools user funds in a contract of its own. Each vault supplies to Blend in its own name, but every vault
-supplies to the **same** Blend pool, so a loss in that pool affects every depositor (see [Risks](#risks)).
+Iora's contracts never hold user funds together: each vault supplies to Blend in its own name. Every vault supplies to
+the **same** Blend pool, which Iora runs on testnet, so a loss in that pool affects every depositor (see [Risks](#risks)).
 
 ## What one vault holds
 
 - Up to **12 different tokens**, each with 7 decimals.
-- Only tokens on the factory's allowed list can be bought or sold by orders. Any token can be deposited and withdrawn,
-  so funds can always leave.
+- Only tokens on the factory's allowed list can be bought or sold by orders. Any token with 7 decimals can be deposited while the
+  vault has a free place, and anything the vault holds can always be withdrawn.
 - A token can be taken off the vault's list (`forget`) once the vault holds none of it and no open order buys it.
 
 ## The figures per asset
@@ -20,8 +20,8 @@ The **Portfolio** page shows, for each asset:
 
 | Figure | Meaning |
 |---|---|
-| Balance on Blend | Principal plus interest, read live from Blend |
-| Reserved for orders | What is still unfilled in open orders that sell this asset. It keeps earning until spent. An order selling one asset never ties up another |
+| Balance | Principal plus interest. For assets the lending pool lists it is read live from Blend; other coins wait in the vault |
+| In open orders | What is still unfilled in open orders that sell this asset. It keeps earning until spent if the pool lists the asset. An order selling one asset never ties up another |
 | Available | Balance minus reserved: what you can withdraw or use for a new order. While an order is open on an asset supplied to Blend, 0.001 of it is held back as a rounding buffer |
 | Interest earned | Balance minus principal. Principal is what you deposited plus what orders bought and left in the vault, less what you withdrew or spent |
 
@@ -56,8 +56,8 @@ it) and starts earning. Untick **Keep it in my vault** to have it sent to your w
 ## Newer vault versions
 
 Vaults cannot be upgraded; nobody can change a deployed vault's code. When a new version comes out, a new factory is
-deployed and your old vault keeps working under its own rules. The app offers a **move**: one signature moves your
-balances and open orders to your vault in the newest factory, through the `mover` contract. See
+deployed and your old vault keeps working under its own rules. The app offers a **move**: usually one signature (more for a vault with many
+coins or orders) moves your balances and open orders to your vault in the newest factory, through the `mover` contract. See
 [Changelog](../CHANGELOG.md) for what each version changed.
 
 ## Write down your vault address

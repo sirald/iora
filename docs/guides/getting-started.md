@@ -33,11 +33,11 @@ On the app's **Test funds** page:
 
 | Step | What it does |
 |---|---|
-| Get 10,000 test XLM | Funds your testnet account (XLM pays network fees) |
+| Get 10,000 test XLM | Funds a new testnet account once (XLM pays network fees) |
 | Add USDC trustline | Lets your account hold USDC (a one-time Stellar setting) |
 | Get 100 test USDC | Once a day. This is Circle's testnet USDC |
 
-You can also sell some XLM for USDC with a **Market** order on the Trade page, or use Circle's own testnet faucet.
+Once the USDC trustline is added, you can also sell some XLM for USDC with a **Market** order on the Trade page, or use Circle's own testnet faucet.
 
 Test USDC from other faucets (older Blend or Soroswap test tokens) has the same name but a different issuer, so it is a
 different token and will not show up. Iora uses Circle's testnet USDC, issuer

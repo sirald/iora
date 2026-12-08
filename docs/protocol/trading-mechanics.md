@@ -74,7 +74,8 @@ The keeper's code is in `keeper/`; this is what it does, so its behaviour can be
    0.5%), never below its share of what the limit requires. Only a fill whose simulation passes is sent.
 7. **Send.** The signed transaction goes to several RPC servers at once (the same transaction can apply only once).
    Network fees are capped per transaction, per round and per hour. An order whose fill fails on chain three times
-   rests for six hours.
+   rests for six hours. Fills through the vault's built-in route that are ready at the same time go out together in one
+   transaction through the batch contract (at most 5); a batch that fails is retried one by one.
 
 The keeper never signs a transaction that carries authorization entries: no fill needs its authorization, so it never
 signs anything that could move its own funds.

@@ -58,11 +58,13 @@ In this order:
 2. **The oracle** (Reflector through the adapter), when its price is at most 10 minutes old.
 3. Fallbacks when neither is available: 1.0 for a USD stablecoin; the oracle's last price up to 30 minutes old; the
    price of Iora's reference pool if it is at most 5 minutes old.
-4. **None of these: the pair is closed.** No fill and no cross until a reference comes back. The keeper fails closed;
-   it never lets a pool become its own reference.
+4. **None of these: the pair is closed.** No fill and no cross until a reference comes back. The keeper fails closed.
+   The only pool it may use as a reference is Iora's reference pool, and only as the last fallback, when neither the
+   exchanges nor the oracle (even a 30-minute-old price) give one.
 
 When exchange prices are the reference, the oracle becomes the check: if the exchanges and the oracle are more than
-**10%** apart, the pair is closed as well.
+**10%** apart, the pair is closed as well. When the oracle has no price at all, the exchange price is used without
+this check.
 
 ### The band
 
@@ -77,8 +79,8 @@ When exchange prices are the reference, the oracle becomes the check: if the exc
 Testnet trials on 3 December 2026 found a gap. An 11% dump of Iora's reference pool did not fill a limit order (the
 band held), but the trials showed that once the oracle had been stale for more than 30 minutes, the keeper fell back
 to that same pool's price as its reference, so a dumped pool could have passed its own band. The same day the band
-became one-sided and narrower (3%), and exchange prices became the first reference, checked against the oracle. A stale
-oracle or a dumped pool can no longer move the band.
+became one-sided and narrower (3%), and exchange prices became the first reference, checked against the oracle. While the
+exchanges give a price, a stale oracle or a dumped pool can no longer move the band.
 
 ## What this means for an order
 

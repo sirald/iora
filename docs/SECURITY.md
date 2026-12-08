@@ -118,8 +118,9 @@ the current vault.
 
 ### T8. Loss in the Blend pool (oracle failure, bad debt)
 
-Principal risk. Every vault supplies to the same pool, so a loss there affects every depositor. Iora does not control
-the pool's oracle or backstop and cannot make up such a loss. Interest can be negative; the free balance never goes
+Principal risk. Every vault supplies to the same pool, so a loss there affects every depositor. On testnet the pool is
+Iora's own, and its oracle is Iora's adapter over Reflector, whose admin is an Iora key (see
+[Oracle and price band](protocol/oracle-and-price-band.md)). Iora cannot make up a loss in the pool. Interest can be negative; the free balance never goes
 below zero.
 
 ### T9. Blend changes its interface
@@ -155,7 +156,7 @@ one transaction.
 
 Accepted limits: a jump past both trigger and limit makes the order wait; the trigger does not latch; a late oracle
 update delays the stop; a wrong oracle price can trigger the order at the wrong time, though never below the limit.
-The testnet oracle returns fixed prices, so the app keeps stop orders switched off on testnet.
+The app keeps stop orders switched off on testnet until they have been tested against the live oracle.
 
 Tests: `exec_fee_on_stop_order_respects_oracle_band`, `dca_without_a_price_limit_is_held_to_the_oracle_band`. The
 detailed stop tests (manipulated pool price, stale oracle, band validation) exist for the earlier contract
@@ -211,7 +212,7 @@ Tests: `audit_forget_cannot_free_the_place_of_a_token_an_order_buys` and the `aw
   left fillable for a while) is written and tested but not yet running. This is a liveness risk, not a safety risk.
 - A hostile user can open many vaults and small orders to make keepers spend fees. The keeper simulates every fill for
   free first, limits work per vault and per scan, backs off from orders that keep failing, has a minimum fill size and
-  does not fill until the surplus covers the fee. Network fees are held to a per-transaction cap and an hourly budget.
+  does not fill until the output above the limit covers the full fill fee. Network fees are held to a per-transaction cap and an hourly budget.
 - Fee caps are per bought token and are copied into each vault when it is created. A token added to the allowed list
   later has no fee cap in existing vaults, so fills that buy it pay the executor nothing.
 - No keeper write needs the keeper's own authorization, so the keeper never signs a transaction that carries

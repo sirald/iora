@@ -19,8 +19,8 @@ Until an order fills, the amount behind it keeps earning on Blend (if the lendin
 | Amount | The USDC (buy) or the coin (sell) set aside. It is reserved from your available balance |
 | Limit | Buy: the most USDC you pay for 1 coin. Sell: the least USDC you accept for 1 coin. The order fills at this price or better, never worse |
 | Minimum fill | The smallest piece the order may fill in; only the last remainder can be smaller. Empty: a quarter of the amount. The contract allows at most 20 pieces |
-| Max price impact | How far one fill may move the pool it trades in, on the vault's built-in route. Default 3%. A thin pool means smaller pieces |
-| Keep it in my vault | Ticked (default): what the order buys stays in the vault and keeps earning. Unticked: it goes to your wallet |
+| Max price impact | How far one fill may move the pool, checked only when the order fills through the vault's built-in route. Fills through Iora's filler are protected by your limit price instead. Default 3% |
+| Keep it in my vault | Ticked (default): what the order buys stays in the vault and earns interest if the lending pool lists it. Unticked: it goes to your wallet |
 
 Orders have no end date: they stay open until they fill or you cancel them.
 
@@ -40,8 +40,8 @@ filled and your average price.
 
 | State | Meaning |
 |---|---|
-| Open | Waiting for the price. The reserved amount keeps earning |
-| Partially filled | Still open; what it bought so far is already in your vault (or wallet) |
+| Open | Waiting for the price. The reserved amount keeps earning if the lending pool lists that asset |
+| Open, partly filled | Still open; the Filled column shows how much has filled, and what it bought is already in your vault (or wallet) |
 | Filled | The whole amount is spent |
 | Cancelled | You cancelled it; the unfilled part is back in your available balance at once |
 
@@ -72,8 +72,8 @@ part.
 Only the next part is reserved. The rest of your balance stays free, keeps earning and can be withdrawn. When the vault
 cannot cover the next part, the plan ends; a later deposit does not restart it. Cancel stops a plan at any time.
 
-A plan without a price limit is held to the oracle instead: each part must be within 3% of the oracle price at that
-moment, or it waits. That stops someone from moving a pool to fill your part cheaply, but it trusts the oracle
+A plan without a price limit is held to the oracle instead: each part must get a price no more than 3% worse than the
+oracle price at that moment, or it waits. That stops someone from moving a pool to fill your part cheaply, but it trusts the oracle
 completely. **Give a plan a price limit** if you want a hard cap. See
 [Oracle and price band](../protocol/oracle-and-price-band.md).
 
@@ -81,7 +81,7 @@ completely. **Give a plan a price limit** if you want a hard cap. See
 
 On the Buy side, tick **Take profit** and type a price before you place the buy. When the buy fills, the coin stays in
 your vault and a sell order for it opens in the same transaction at your take profit price. There is nothing extra to
-sign. The take profit price cannot be below your buy price. If new orders are paused at that moment, the buy still
+sign. The take profit price must be above your buy price. If new orders are paused at that moment, the buy still
 fills and the coin waits in your vault.
 
 For a buy that already filled, the orders table has a **Sell higher** button that places a sell order above what you
@@ -93,10 +93,11 @@ The vault supports stop orders: the order fills only while the oracle price is a
 a band you choose (0.5% to 10%, 3% in the app) below the oracle price, and never below your limit. The trigger reads
 the lending pool's oracle, not a swap pool, so nobody can trigger it by pushing a pool price for a moment.
 
-On testnet the oracle price is fixed, so stop loss is **switched off in the app** until it can be tested against a
-production oracle.
+Stop loss is **switched off in the app** during the testnet beta. The contract supports it; it will be turned on after
+more testing against the live oracle.
 
 ## Cancelling
 
-Press **Cancel** in the orders list and sign. The unfilled amount returns to your available balance at once. Cancelling
+Press **Cancel** in the orders list and sign. Several open orders at the same price are shown as one row; cancelling
+that row asks you to sign once for each order in it. The unfilled amount returns to your available balance at once. Cancelling
 never needs the keeper or the website; see [Failure modes](../FAILURE-MODES.md) for doing it with the Stellar CLI.

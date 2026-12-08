@@ -1,6 +1,7 @@
 # Architecture
 
-Iora is a limit order app on Stellar (Soroban) whose waiting funds earn interest on Blend. This page explains how the
+Iora is a limit order app on Stellar (Soroban) whose waiting funds earn interest on Blend (today USDC and XLM; Iora's
+test coins wait without interest). This page explains how the
 pieces fit; the README has the full function tables and [SECURITY.md](SECURITY.md) the threat model.
 
 ## The pieces
@@ -30,8 +31,9 @@ flowchart LR
 | Vault | `contracts/vault` | Yes: the owner's tokens, mostly as Blend supply positions | No upgrade function. A new version means a new factory |
 | Filler | `contracts/filler` | Only inside one transaction | No owner, no settings, no storage |
 | Mover | `contracts/mover` | Only inside one transaction | No admin, no state |
-| Blend oracle adapter | `contracts/blend-oracle` | No | Testnet support for Iora's Blend pool |
-| USDC exchange | `contracts/usdc-exchange` | Testnet USDC float | Testnet only |
+| Blend oracle adapter | `contracts/blend-oracle` | No | Yes: an Iora admin key can change its token table, max_age and Reflector address, and upgrade its code (testnet) |
+| USDC exchange | `contracts/usdc-exchange` | Testnet USDC float | Yes: an admin can change the per-wallet cap and withdraw the float (testnet only) |
+| Batch | `contracts/batch` | Only inside one transaction | No owner, no settings, no storage. Calls each vault's `execute` in turn |
 | Keeper | `keeper/` | Only XLM for network fees | Operated by the project; anyone can run their own |
 | Website and app | `web/`, https://iorafi.com | No | Builds transactions; the owner's wallet signs them |
 
@@ -85,14 +87,16 @@ the same way on each.
 
 The keeper is an off-chain bot. It has no special rights in the contracts: everything it does, anyone can do.
 
-- It scans every vault of every factory on each new ledger (about every 5 seconds), reading a vault when an event
-  names it, when it has an open order, and otherwise in a slow rotating sweep.
+- On each new ledger (about every 5 seconds) it reads order events. Vaults with open orders are read on every ledger
+  while an order is near its limit; otherwise a full scan runs about every 30 seconds, plus a slow rotating sweep.
 - For each fillable order it quotes the venues it knows (Soroswap, Aquarius, Phoenix, Comet), compares crosses
-  against pools, simulates the fill for free and sends it only if the simulation passes and the surplus covers the
-  network fee.
+  against pools, simulates the fill for free and sends it only if the simulation passes and the output above the limit is
+  at least the full fill-fee cap.
 - It checks prices against a reference (the median of several public exchange tickers when they agree, with the
   oracle as a cross-check) so it does not fill crosses at a price far from the market.
 - It passes the whole route output to the owner, minus the capped fee. That is its policy, not a contract rule.
+- Fills through the vault's built-in route that are ready at the same time go out together, up to 5 per transaction,
+  through the batch contract.
 - It extends the storage lifetime (TTL) of vaults and factory entries that have not been touched for a while.
 - Network fees are held to a per-transaction cap and an hourly budget. It never signs a transaction that carries
   authorization entries.

@@ -9,8 +9,9 @@ The contracts give the project very little power, on purpose.
 
 | Lever | Who holds it | What it does | What it cannot do |
 |---|---|---|---|
-| `factory.set_paused(true)` | Guardian | Stops new vaults and new orders in that factory | Stop fills of existing orders, cancellations or withdrawals |
-| `factory.set_allowed(token, false)` | Guardian | Stops new orders that use the token | Touch open orders; block deposits or withdrawals |
+| `factory.set_paused(true)` | Guardian | Stops new vaults and new orders in that factory (take-profit sells are not opened while paused) | Stop fills of existing orders, cancellations or withdrawals |
+| `factory.set_allowed(token, false)` | Guardian | Stops new orders that use the token, routes through it and take-profit sells in it | Cancel open orders (they can still fill directly); block deposits or withdrawals |
+| Blend pool admin (testnet) | Iora | Change a coin's lending settings (queued for a week), freeze the pool, change its oracle | Move funds out of vaults. On mainnet the pool will not be Iora's |
 | Stop the keeper | Operator | Iora's keeper stops filling | Stop anyone else from filling |
 | Take the website down or show a notice | Operator | Users stop signing new transactions through the site | Anything on chain |
 | Deploy a new factory | Deployer | New vaults get fixed code | Change or migrate existing vaults; owners move with their own signature |

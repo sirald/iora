@@ -1,8 +1,7 @@
 # FAQ
 
 **Is this real money?**
-No. Iora runs on the Stellar testnet only. Every token has no value. There will be no mainnet launch before an
-independent security audit.
+No. Iora runs on the Stellar testnet only. Every token has no value.
 
 **Does Iora hold my funds?**
 No. Your funds are in your own vault contract and, through it, in the Blend lending pool. Neither Iora nor the keeper
@@ -17,7 +16,7 @@ earning (if the pool lists it) until then.
 The usual reasons:
 - the market has not passed your limit by enough to cover the small fill fee (tiny orders need a bigger move);
 - the Blend pool is short of cash at that moment;
-- the pool the fill would trade in is too thin for your price impact limit;
+- the only route available is the vault's built-in pool and it is too thin for your price impact limit;
 - the market price is outside the keeper's band around the reference price, or the keeper has no reliable price for
   the pair and has closed it for now ([Oracle and price band](../protocol/oracle-and-price-band.md));
 - a DCA part is not due yet, or the price is beyond the plan's limit.
@@ -30,9 +29,10 @@ the most and passes the extra on to you, less a capped fill fee. Anyone may fill
 limit is not guaranteed. See [Trading mechanics](../protocol/trading-mechanics.md).
 
 **What does Iora charge?**
-During the testnet beta Iora takes no cut. Whoever fills an order may take a small capped fill fee, paid in the coin
-the order buys and only out of the part above your limit (about 0.003 USDC per fill when buying USDC). At exactly your
-limit the fee is zero. Fees will be reviewed before mainnet.
+During the testnet beta there is no protocol fee. Whoever fills an order (usually Iora's keeper) takes a small capped
+fill fee, paid in the coin the order buys and only out of the part above your limit (at most 0.003 USDC per fill when
+buying USDC, 0.02 XLM when buying XLM). Iora's keeper fills only once the price is far enough past your limit to cover
+that fee. Fees will be reviewed before mainnet.
 
 **I got test USDC from another faucet. Why doesn't it show?**
 On Stellar a token is its name plus its issuer. Iora uses Circle's testnet USDC. USDC from older Blend or Soroswap test
@@ -41,7 +41,7 @@ faucets has a different issuer, so it is a different token. Get the right one on
 **What are iBTC, iETH and the other "i" coins?**
 Iora's own testnet tokens, named "i" plus the coin they follow. Iora issues them, they have no value, and their pools
 are kept near the real price of that coin from the Reflector oracle. Until the lending pool lists them they earn no
-interest, and stop loss is not available for them.
+interest.
 
 **Can I lose money?**
 On testnet only test funds are used. In general: bad debt in the lending pool, a contract bug or a phishing site
@@ -57,7 +57,7 @@ Orders wait; your funds are not affected. You can cancel and withdraw with any S
 
 **Can I run my own keeper?**
 Yes. Filling is permissionless: every fill function can be called by anyone, and the contract checks the result.
-Iora's keeper is in `keeper/`; the README's "Running the keeper" section shows how to start it with your own key.
+Iora's keeper is in `keeper/`; [Running the keeper](../../README.md#running-the-keeper) shows how to start it with your own key.
 
 **Is the code audited?**
 Not yet. The threat model is in [SECURITY.md](../SECURITY.md). Please report vulnerabilities privately to
