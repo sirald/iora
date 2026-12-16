@@ -344,3 +344,8 @@ The threat model, with the tests behind each claim, is in [docs/SECURITY.md](doc
 The most important known limitation: whoever fills an order can capture the price improvement between the market and
 the owner's limit, beyond the capped fee, by choosing the route or by moving a pool inside the same transaction. The
 owner never receives less than the limit.
+
+## License
+
+Iora is licensed under the [Apache License, Version 2.0](LICENSE). If you redistribute it, keep the [NOTICE](NOTICE)
+file with it. The license gives no right to use the Iora name or logo (brand/) for your own product.
