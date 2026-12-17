@@ -46,3 +46,29 @@ export function historyCaption(source, start, pool, fmtDate) {
   if (!start) return `Market price from ${src} (USD), dashed; the pool has no trades yet.`;
   return `Before ${fmtDate(start)}: market price from ${src} (USD), dashed; after: trades in ${pool}.`;
 }
+
+/**
+ * The market history per coin, fetched from api/history.js at most once at a time. A good answer is kept for
+ * `ttlMs` (the API's own cache is 5 minutes); a failed one (HTTP error such as 503, no answer, a bad body) only for
+ * `retryMs`, so the chart asks again soon instead of staying empty for the rest of the visit. Callers that ask while
+ * a request is on its way share it.
+ *   load(coin) -> Promise<{ source, pts } | null>
+ */
+export function historyLoader({ fetchJson, now = () => Date.now(), ttlMs = 5 * 60_000, retryMs = 20_000 }) {
+  const cache = new Map(); // coin -> { at, ok, value } | { pending: Promise }
+  return function load(coin) {
+    const c = cache.get(coin);
+    if (c && c.pending) return c.pending;
+    if (c && now() - c.at < (c.ok ? ttlMs : retryMs)) return Promise.resolve(c.value);
+    const pending = Promise.resolve()
+      .then(() => fetchJson(`/api/history?coin=${encodeURIComponent(coin)}`))
+      .then((j) => (j && j.ok && Array.isArray(j.candles) ? { source: j.source, pts: candlesToPoints(j.candles, Math.floor(now() / 1000)) } : null))
+      .catch(() => null)
+      .then((value) => {
+        cache.set(coin, { at: now(), ok: !!(value && value.pts.length), value });
+        return value;
+      });
+    cache.set(coin, { pending });
+    return pending;
+  };
+}

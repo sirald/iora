@@ -26,7 +26,7 @@ import { COPY_LABEL, copied } from "./motion.js";
 import { makeQuote, quoteMismatch, routeProblem } from "./swap-quote.js";
 import { OLD_BLEND_USDC, coinLabel, planMove, stayNewest } from "./migrate.js";
 import { PART, planMove as planMoverCall, planOrderVaultMoves, sortCoins, splitPlan } from "./mover.js";
-import { candlesToPoints, historyCaption, historyCoin, joinHistory } from "./history.js";
+import { historyCaption, historyCoin, historyLoader, joinHistory } from "./history.js";
 import { coinBlurb, coinStyle, gapFrom, interestTag, MAX_GAP, markFar, pickPrice, refKind, reflectorPrice, reservesFromEvent, testnetNote, venueLine } from "./prices.js";
 import { SUGGESTED, capabilityOf, createNetWait, mustCheck, networkName, networkState, noSwitchIds } from "./network.js";
 import { groupLabel, groupSamePrice, mergeOrders } from "./order-groups.js";
@@ -6446,28 +6446,25 @@ async function tradeSync() {
 }
 
 // ---- Market history: the coin's real price before the pool's first trade (api/history.js: Kraken, else Reflector) ----
-const MKH = new Map(); // coin -> Promise<{ source, pts } | null>, once per page load (the answer is cached 5 minutes)
-function marketHistory(coin) {
-  if (!MKH.has(coin))
-    MKH.set(
-      coin,
-      fetch(`/api/history?coin=${encodeURIComponent(coin)}`, { headers: { accept: "application/json" } })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => (j && j.ok && Array.isArray(j.candles) ? { source: j.source, pts: candlesToPoints(j.candles, Math.floor(Date.now() / 1000)) } : null))
-        .catch(() => (MKH.delete(coin), null)),
-    );
-  return MKH.get(coin);
-}
+// Kept 5 minutes when it came; after a failure (503 while Kraken and Reflector are both down) asked again 20 s later.
+const marketHistory = historyLoader({
+  fetchJson: (url) => fetch(url, { headers: { accept: "application/json" } }).then((r) => (r.ok ? r.json() : null)),
+});
 /**
  * Loads the market history for the chart's coin. Only in USDC markets, and only if the pool's price is within 5% of
  * the real price: a pool with a price of its own would not continue the market line.
  */
-async function loadMarketHistory() {
+async function loadMarketHistory(tries = 0) {
   const key = TR.key, pair = TR.pair;
   const coin = TR.quote === "USDC" ? historyCoin(BS) : null;
   if (!coin) return;
   const [h, real] = await Promise.all([marketHistory(coin), realPrice(BASE.addr)]);
-  if (TR.key !== key || TR.pair !== pair || !h || !h.pts.length) return;
+  if (TR.key !== key || TR.pair !== pair) return;
+  if (!h || !h.pts.length) {
+    // Not available now (the API answered 503): try again while this chart is open, a few times.
+    if (tries < 8) setTimeout(() => TR.key === key && TR.pair === pair && !TR.mkt && loadMarketHistory(tries + 1), 21_000);
+    return;
+  }
   const gap = gapFrom(TR.spot, real);
   if (gap !== null && gap > MAX_GAP) return;
   TR.mkt = h;

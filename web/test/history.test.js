@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { candlesToPoints, historyCaption, historyCoin, joinHistory } from "../src/history.js";
+import { candlesToPoints, historyCaption, historyCoin, historyLoader, joinHistory } from "../src/history.js";
 
 const lib = createRequire(import.meta.url)("../api/_history-lib.cjs");
 
@@ -70,4 +70,44 @@ test("market history only before the pool's first point; the pool's points are k
   const fmt = (t) => `T${t}`;
   assert.equal(historyCaption("Kraken", 25, "Iora reference pool (Aquarius)", fmt), "Before T25: market price from Kraken (USD), dashed; after: trades in Iora reference pool (Aquarius).");
   assert.match(historyCaption("Reflector", null, "x", fmt), /Reflector oracle .*no trades yet/);
+});
+
+test("chart history after a 503: asked again after a short wait, and the data arrives; a good answer is kept", async () => {
+  let clock = 1_000_000_000_000;
+  const answers = [null, null, { ok: true, source: "Kraken", candles: [[999_000, 300, 1, 1, 1, 1]] }];
+  const asked = [];
+  const load = historyLoader({ now: () => clock, retryMs: 20_000, ttlMs: 300_000, fetchJson: async (url) => (asked.push(url), answers.shift()) });
+  assert.equal(await load("XLM"), null); // the API said 503
+  assert.equal(await load("XLM"), null, "within the retry wait: not asked again");
+  assert.equal(asked.length, 1);
+  clock += 20_001;
+  assert.equal(await load("XLM"), null); // still down
+  clock += 20_001;
+  const h = await load("XLM"); // back
+  assert.equal(h.source, "Kraken");
+  assert.equal(h.pts.length, 1);
+  assert.equal(asked.length, 3);
+  clock += 299_000;
+  assert.equal(await load("XLM"), h, "a good answer is kept for its TTL");
+  assert.equal(asked.length, 3);
+  clock += 2_000;
+  answers.push({ ok: true, source: "Kraken", candles: [[999_300, 300, 2, 2, 2, 2]] });
+  assert.equal((await load("XLM")).pts[0].p, 2, "and asked again after it");
+  assert.equal(asked.length, 4);
+});
+
+test("chart history: callers that ask while a request is on its way share it; a thrown fetch is a failure", async () => {
+  let release;
+  let n = 0;
+  const load = historyLoader({ now: () => 0, fetchJson: () => (n++, new Promise((r) => (release = r))) });
+  const a = load("BTC"), b = load("BTC");
+  await new Promise((r) => setImmediate(r));
+  release({ ok: true, source: "Kraken", candles: [[100, 300, 1, 1, 1, 1]] });
+  assert.equal(await a, await b);
+  assert.equal(n, 1);
+  let clock = 0;
+  const bad = historyLoader({ now: () => clock, retryMs: 10, fetchJson: async () => { throw new Error("offline"); } });
+  assert.equal(await bad("ETH"), null);
+  clock = 11;
+  assert.equal(await bad("ETH"), null);
 });

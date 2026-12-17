@@ -68,6 +68,7 @@ module.exports = async (req, res) => {
   const now = Math.floor(Date.now() / 1000);
   const m = memo.get(coin);
   let body = m && Date.now() - m.at < FRESH ? m.body : null;
+  let fresh = !!body;
   if (!body) {
     let got = null;
     try {
@@ -86,13 +87,15 @@ module.exports = async (req, res) => {
     if (got) {
       body = { ok: true, coin, source: got.source, unit: "USD", at: now, candles: got.candles };
       memo.set(coin, { at: Date.now(), body });
+      fresh = true;
     } else if (!body && m) body = m.body; // both down: the last answer, however old
   }
   if (!body) {
     res.setHeader("cache-control", "no-store");
     return res.status(503).json({ ok: false, error: "unavailable" });
   }
-  // The CDN keeps it 5 minutes and may serve it up to an hour more while it asks again in the background.
-  res.setHeader("cache-control", "public, max-age=60, s-maxage=300, stale-while-revalidate=3600");
+  // The CDN keeps it 5 minutes and may serve it up to an hour more while it asks again in the background. An old
+  // answer given because both sources are down is kept only a minute, so a recovered source shows soon.
+  res.setHeader("cache-control", fresh ? "public, max-age=60, s-maxage=300, stale-while-revalidate=3600" : "public, max-age=30, s-maxage=60");
   return res.status(200).json(body);
 };
