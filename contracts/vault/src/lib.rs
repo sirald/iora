@@ -940,15 +940,17 @@ impl Vault {
 
     /// State of one asset.
     pub fn position(env: Env, token: Address) -> Position {
-        position_of(&env, &config(&env), &token)
+        position_of(&env, &config(&env), &token, &mut None)
     }
 
-    /// State of every asset in the vault (one read for the interface).
+    /// State of every asset in the vault (one read for the interface). The vault's Blend positions are read
+    /// once for all of them.
     pub fn positions(env: Env) -> Vec<Position> {
         let cfg = config(&env);
         let mut out = Vec::new(&env);
+        let mut supply = None;
         for t in token_list(&env).iter() {
-            out.push_back(position_of(&env, &cfg, &t));
+            out.push_back(position_of(&env, &cfg, &t, &mut supply));
         }
         out
     }
@@ -1422,11 +1424,15 @@ fn orderable_of(env: &Env, cfg: &Config, token: &Address) -> i128 {
     }
 }
 
-fn position_of(env: &Env, cfg: &Config, token: &Address) -> Position {
+/// `supply`: the vault's Blend supply map, read on first need and kept for the caller's next asset.
+fn position_of(env: &Env, cfg: &Config, token: &Address, supply: &mut Option<Map<u32, i128>>) -> Position {
     let idle = token::Client::new(env, token).balance(&env.current_contract_address());
     let reserve = reserve_of(env, cfg, token);
     let pooled = match reserve {
-        Some((index, b_rate)) => b_tokens_of(env, cfg, index) * b_rate / B_RATE_SCALE,
+        Some((index, b_rate)) => {
+            let map = supply.get_or_insert_with(|| supply_of(env, cfg));
+            map.get(index).unwrap_or(0) * b_rate / B_RATE_SCALE
+        }
         None => 0,
     };
     let reserved = get_i128(env, DataKey::Reserved(token.clone()));
@@ -1468,9 +1474,13 @@ fn reserve_of(env: &Env, cfg: &Config, token: &Address) -> Option<(u32, i128)> {
 }
 
 fn b_tokens_of(env: &Env, cfg: &Config, index: u32) -> i128 {
+    supply_of(env, cfg).get(index).unwrap_or(0)
+}
+
+/// The vault's b-tokens per reserve index (Blend's `get_positions(..).supply`).
+fn supply_of(env: &Env, cfg: &Config) -> Map<u32, i128> {
     let positions = BlendPoolClient::new(env, &cfg.pool).get_positions(&env.current_contract_address());
-    let supply: Map<u32, i128> = field(env, &positions, "supply");
-    supply.get(index).unwrap_or(0)
+    field(env, &positions, "supply")
 }
 
 /// The vault's share on Blend = b_tokens * b_rate (rounded down). 0 if the token is not a reserve.

@@ -330,7 +330,7 @@ fn one_authorization_covers_the_whole_move() {
 /// Resource use as the move grows (mock pool: no Blend calls; see the report for real Blend numbers).
 #[test]
 fn resource_use_by_size() {
-    for (coins_n, orders_n, convert) in [(1usize, 0usize, false), (1, 1, false), (1, 1, true), (2, 2, false), (3, 3, false), (3, 3, true), (6, 6, false)] {
+    for (coins_n, orders_n, convert) in [(1usize, 0usize, false), (1, 1, false), (1, 1, true), (2, 2, false), (3, 3, false), (3, 3, true), (4, 6, false), (4, 6, true), (6, 6, false)] {
         let s = setup();
         let mut coins: Map<Address, i128> = Map::new(&s.env);
         let mut cancel = Vec::new(&s.env);
@@ -362,7 +362,7 @@ fn resource_use_by_size() {
         }
         let ex = if convert { Some(s.ex.address.clone()) } else { None };
         s.m.move_vault(&s.owner, &s.old.address, &s.new_factory.address, &coins, &cancel, &place, &ex);
-        if coins_n <= 3 {
+        if coins_n <= 4 {
             check_limits(&s);
         }
         print_cost(&s, &std::format!("{coins_n} coins + {orders_n} cancels + {orders_n} orders + new vault, exchange={convert}"));

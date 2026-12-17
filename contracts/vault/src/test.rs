@@ -125,6 +125,8 @@ impl MockPool {
     }
 
     pub fn get_positions(env: Env, address: Address) -> MockPositions {
+        let reads: u32 = env.storage().instance().get(&symbol_short!("posreads")).unwrap_or(0);
+        env.storage().instance().set(&symbol_short!("posreads"), &(reads + 1));
         let mut supply = Map::new(&env);
         let mut i = 0u32;
         for t in reserves(&env).iter() {
@@ -166,6 +168,11 @@ impl MockPool {
     /// Imitates interest accruing.
     pub fn set_b_rate(env: Env, token: Address, rate: i128) {
         env.storage().instance().set(&(symbol_short!("rate"), token), &rate);
+    }
+
+    /// How many times get_positions was called.
+    pub fn position_reads(env: Env) -> u32 {
+        env.storage().instance().get(&symbol_short!("posreads")).unwrap_or(0)
     }
 
     pub fn b_tokens(env: Env, token: Address, who: Address) -> i128 {
@@ -1704,4 +1711,20 @@ fn review_stop_order_does_not_trigger_or_fill_without_a_valid_oracle_price() {
     // With a valid price again it fills (within the 3% band: 133.2 USDC, oracle-fair 135).
     s.oracle.set_price(&s.usdc.address, &10_000_000);
     assert_eq!(s.v.execute(&s.filler, &id, &(900 * U), &None), 1_332_000_000);
+}
+
+#[test]
+fn review_positions_reads_blend_once_for_every_asset() {
+    let s = setup();
+    s.v.deposit(&s.usdc.address, &(1_000 * U));
+    s.v.deposit(&s.xlm.address, &(500 * U));
+    let before = s.pool.position_reads();
+    let all = s.v.positions();
+    assert_eq!(s.pool.position_reads() - before, 1);
+    assert_eq!(all.len(), 2);
+    for p in all.iter() {
+        assert_eq!(p, s.v.position(&p.token));
+    }
+    assert_eq!(s.v.position(&s.usdc.address).balance, 1_000 * U);
+    assert_eq!(s.v.position(&s.xlm.address).balance, 500 * U);
 }
