@@ -918,7 +918,7 @@ function countTo(id, value, digits) {
 // The kit (about 250 kB) is loaded only when the user opens the wallet list, or after a reload when the wallet
 // was chosen there before: the first page load carries Freighter only.
 const KIT = __IORA_KIT__; // built with the kit (IORA_KIT=1)
-const KIT_USED = "iora-kit-wallet"; // a wallet from the kit's list was connected in this browser
+const KIT_USED = "@StellarWalletsKit/selectedModuleId"; // the kit's own record of the wallet chosen in its list
 let SWK = null; // StellarWalletsKit, once loaded and started
 let kitLoading = null;
 let useKit = false;
@@ -1020,7 +1020,6 @@ async function disconnectWallet() {
   // and does not reconnect automatically until the user presses "Connect" again.
   try { localStorage.setItem(DISC_KEY, "1"); } catch {}
   try { sessionStorage.removeItem(WAS_CONNECTED); } catch {}
-  try { localStorage.removeItem(KIT_USED); } catch {}
   try {
     if (useKit && SWK && SWK.disconnect) await SWK.disconnect();
   } catch {}
@@ -1210,7 +1209,6 @@ async function connect() {
     try {
       const { address } = await SWK.authModal();
       useKit = true;
-      try { localStorage.setItem(KIT_USED, "1"); } catch {}
       const r = await currentNetworkOk();
       if (!r.unknown) netGuard(r.ok, r.name);
       let name = "";
@@ -1411,7 +1409,7 @@ async function tryAutoConnect() {
 async function autoConnect() {
   // A wallet chosen in the wallet list (xBull, LOBSTR, Albedo…) is remembered by the kit; pick it up again after a reload
   let kitBefore = false;
-  try { kitBefore = localStorage.getItem(KIT_USED) === "1"; } catch {}
+  try { kitBefore = !!localStorage.getItem(KIT_USED); } catch {}
   if (KIT && kitBefore && (await loadKit())) {
     try {
       const { address } = await SWK.getAddress();
