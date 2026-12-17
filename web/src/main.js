@@ -21,6 +21,7 @@ import {
 import { getAddress, getNetwork, isAllowed, isConnected, requestAccess, signTransaction, WatchWalletChanges } from "@stellar/freighter-api";
 import { flushReads, forgetRead, makeServer, RPC_FALLBACK, RPC_PRIMARY, setReadPolicy } from "./rpc.js";
 import { isVaultOf } from "./vault-address.js";
+import { LIMIT_NOTE, PAUSE_NOTE, withSignNotes } from "./sign-notes.js";
 import { COPY_LABEL, copied } from "./motion.js";
 import { makeQuote, quoteMismatch, routeProblem } from "./swap-quote.js";
 import { OLD_BLEND_USDC, coinLabel, planMove, stayNewest } from "./migrate.js";
@@ -1519,7 +1520,7 @@ function updateTicket() {
     }
     if (marketPrice && hi >= marketPrice) items.splice(1, 0, `<span class="bad">${WORSE_BUY((hi / marketPrice - 1) * 100).replace("Your limit", "Your highest price")}</span>`);
     if (freeUnits !== null && amount > Number(freeUnits) / 1e7) items.unshift(`<span class="bad">This is more than your available ${fmt(freeUnits, 2)} USDC. Deposit more or lower the amount.</span>`);
-    $("preview-list").innerHTML = items.map((t) => `<li>${t}</li>`).join("");
+    $("preview-list").innerHTML = withSignNotes(items).map((t) => `<li>${t}</li>`).join("");
     return;
   }
   if (!(amount > 0 && limit > 0)) {
@@ -1552,7 +1553,7 @@ function updateTicket() {
     );
   }
   if (freeUnits !== null && amount > Number(freeUnits) / 1e7) items.unshift(`<span class="bad">This is more than your available ${fmt(freeUnits, 2)} USDC. Deposit more or lower the amount.</span>`);
-  $("preview-list").innerHTML = items.map((t) => `<li>${t}</li>`).join("");
+  $("preview-list").innerHTML = withSignNotes(items).map((t) => `<li>${t}</li>`).join("");
 }
 
 // Tooltip
@@ -6033,7 +6034,7 @@ function updateSellTicket() {
     );
     items.push(`It never sells below <b>${px4(worst)} ${SV.out.sym}</b> (${SL_SLIP}% under your stop) and you receive at least <b>${fmt(out, outDp(4))} ${SV.out.sym}</b>. If the price gaps lower than that, it waits.`);
     items.push(`The stop stays in place until it triggers or you cancel it.`);
-    $("sv-preview-list").innerHTML = items.map((t) => `<li>${t}</li>`).join("");
+    $("sv-preview-list").innerHTML = withSignNotes(items).map((t) => `<li>${t}</li>`).join("");
     return;
   }
   items.push(
@@ -6053,13 +6054,13 @@ function updateSellTicket() {
     items.push(`It is split into <b>${scale.length} limit orders</b>, evenly spaced from <b>${px4(Number(scale[0].px) / 1e7)}</b> up to <b>${px4(Number(scale[scale.length - 1].px) / 1e7)} ${SV.out.sym}</b>. Each one sells by itself when the price reaches it.`);
     items.push(`If all of them sell you receive at least <b>${fmt(out, outDp(4))} ${SV.out.sym}</b> ${outIn(SV.vault)}.`);
     items.push(`Each order is placed with its own signature: <b>${scale.length} signatures</b>. ${XB ? "You" : "Unsold orders keep earning; you"} can cancel any of them at any time.`);
-    $("sv-preview-list").innerHTML = items.map((t) => `<li>${t}</li>`).join("");
+    $("sv-preview-list").innerHTML = withSignNotes(items).map((t) => `<li>${t}</li>`).join("");
     return;
   }
   items.push(`You receive at least <b>${fmt(out, outDp(4))} ${SV.out.sym}</b> ${outIn(SV.vault)}.`);
   if (feeNote(SV.vault, SV.out.sym)) items.push(feeNote(SV.vault, SV.out.sym));
   items.push(`The order stays open until it sells or you cancel it. ${LEAVE_NOTE}`);
-  $("sv-preview-list").innerHTML = items.map((t) => `<li>${t}</li>`).join("");
+  $("sv-preview-list").innerHTML = withSignNotes(items).map((t) => `<li>${t}</li>`).join("");
 }
 
 let lastSell = null; // { v, rows }: the sell orders last read (drawn again when the order history arrives)
@@ -7368,7 +7369,13 @@ for (const s of [
         notes: [
           `Only the next ${w} is set aside; the rest of your balance stays free${s.sell && XB ? "" : " and keeps earning"}.`,
           `You can stop the plan at any time with Cancel in the order list.`,
-          ...(px > 0n ? [] : [`With no price limit, a ${w} is skipped while the pool price is more than ${DCA_BAND_BPS / 100}% away from the oracle price, and filled once it is back.`]),
+          ...(px > 0n
+            ? []
+            : [
+                `With no price limit, your only price protection is the oracle band: a ${w} is skipped while the pool price is more than ${DCA_BAND_BPS / 100}% away from the oracle price, or while the oracle has no price younger than 10 minutes, and filled once both are back.`,
+              ]),
+          ...(px > 0n ? [LIMIT_NOTE] : []),
+          PAUSE_NOTE,
         ],
         confirm: "Start",
       }))

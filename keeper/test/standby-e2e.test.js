@@ -96,4 +96,50 @@ describe("the standby keeper, end to end (keeper.js against the fake network)", 
       await net.close();
     }
   });
+
+  test("drill: primary and standby running together send one fill (the primary's); with the primary down the standby takes over after the grace", async (t) => {
+    // Primary running: both keepers against the same chain at once. The standby sees the order, waits out its grace,
+    // finds it filled by the primary, and sends nothing: no double send.
+    const market = marketOf();
+    const net = await startFakeNet({ ledgerMs: 300, market });
+    try {
+      const primaryKey = Keypair.random();
+      const [p, s] = await Promise.all([
+        runKeeper(net, market, { KEEPER_SECRET: primaryKey.secret() }),
+        runKeeper(net, market, { KEEPER_ROLE: "standby", PRIMARY_KEEPER: primaryKey.publicKey(), STANDBY_GRACE_LEDGERS: "10" }),
+      ]);
+      assert.equal(p.code, 0, p.out);
+      assert.equal(s.code, 0, s.out);
+      assert.equal(net.state.sent.length, 1, `${p.out}\n${s.out}`);
+      assert.equal(net.state.sent[0].source, primaryKey.publicKey());
+      assert.equal(net.state.orders[0].status, "Filled");
+      assert.doesNotMatch(s.out, /STANDBY FILL/);
+      assert.equal(s.status.standby_fills, 0);
+    } finally {
+      await net.close();
+    }
+
+    // Primary down: the standby alone. Takeover time = from the ledger the order became fillable to the ledger the
+    // standby's fill was sent: the grace, plus at most one scan.
+    const market2 = marketOf();
+    const net2 = await startFakeNet({ ledgerMs: 300, market: market2 });
+    try {
+      const grace = 10;
+      const started = Date.now();
+      const r = await runKeeper(net2, market2, { KEEPER_ROLE: "standby", PRIMARY_KEEPER: Keypair.random().publicKey(), STANDBY_GRACE_LEDGERS: String(grace) });
+      const ms = Date.now() - started;
+      assert.equal(r.code, 0, r.out);
+      const wait = r.out.match(/fillable since ledger (\d+); sent at ledger (\d+)/);
+      assert.ok(wait, r.out);
+      assert.equal(net2.state.sent.length, 1, r.out);
+      const since = Number(wait[1]);
+      const sentAt = net2.state.sent[0].ledger;
+      const ledgers = sentAt - since;
+      assert.ok(ledgers >= grace, `sent ${ledgers} ledgers after it became fillable, before the grace of ${grace}`);
+      assert.ok(ledgers <= grace + 3, `takeover took ${ledgers} ledgers for a grace of ${grace}`);
+      t.diagnostic(`takeover: ${ledgers} ledgers for a grace of ${grace} (at 5 s per ledger about ${ledgers * 5} s); this run ${ms} ms with 300 ms ledgers`);
+    } finally {
+      await net2.close();
+    }
+  });
 });

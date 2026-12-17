@@ -16,6 +16,16 @@ The contracts give the project very little power, on purpose.
 | Take the website down or show a notice | Operator | Users stop signing new transactions through the site | Anything on chain |
 | Deploy a new factory | Deployer | New vaults get fixed code | Change or migrate existing vaults; owners move with their own signature |
 
+### What users are told before they sign
+
+Every order summary in the app ends with these two sentences (`web/src/sign-notes.js`; a test keeps this document
+and the app in step):
+
+- A limit order guarantees your limit price or better, not the best price on the market: it fills at the first price that reaches your limit, even if the market moves further afterwards.
+- If Iora pauses the contracts (the emergency stop), new vaults and new orders are blocked, but orders already open can still fill. Cancel an order to be sure it does not.
+
+A notice after a pause says the same: the pause does not stop open orders; owners who want them stopped cancel them.
+
 There is no function that moves an owner's funds, upgrades a vault, or changes a factory's pool, router, code hash or
 fee caps. A bug in a deployed vault is fixed by a new version, not by a patch.
 
@@ -50,6 +60,18 @@ fee caps. A bug in a deployed vault is fixed by a new version, not by a patch.
 - The keeper alarms on failed fills, fee budget limits and RPC trouble.
 - A standby keeper (a second keeper with its own key, run elsewhere) is prepared; when running, it fills what the main
   keeper has left fillable for about a minute, so a keeper outage turns into a short delay.
+
+## Drills
+
+Each drill is written down with its date, the transaction hashes and what was measured. Testnet drills need the
+operator's approval and keys; nothing here runs on its own.
+
+| Drill | Where | Status |
+|---|---|---|
+| Standby takeover: primary and standby run together and only one fill is sent (the primary's); with the primary down the standby fills after its grace | Local, `keeper/test/standby-e2e.test.js` ("drill: …"), real `keeper.js` against the fake network | Passes in CI. Measured: 10 ledgers for a grace of 10 (about 50 s at 5 s per ledger, default grace 12 ledgers: about 60 s) |
+| Standby takeover on testnet: stop the primary, time the standby's first fill from its status file (`standby_fills`, the fill's ledger) | Testnet, a standby with its own key on another machine | To do |
+| Guardian key: today one key. Move the guardian to a multisig account (Stellar account signers, threshold 2 of 3, keys held apart), then `propose_guardian` / `accept_guardian` on each factory; practise a pause and an unpause with two signers, and recovering when one signer's key is lost (the other two replace it) | Testnet | To do |
+| Archive restore: let a test vault's order and balance entries expire (no TTL upkeep), then restore them from the app, cancel the order and withdraw; record that balances and reserved amounts are what they were | Testnet (the local test environment does not archive entries) | To do |
 
 ## Reporting
 
