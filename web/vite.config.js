@@ -21,7 +21,7 @@ const versionFile = {
 };
 
 export default defineConfig({
-  define: { global: "globalThis", __BUILD_ID__: JSON.stringify(BUILD_ID) },
+  define: { global: "globalThis", __BUILD_ID__: JSON.stringify(BUILD_ID), __IORA_KIT__: JSON.stringify(hasKit) },
   plugins: [versionFile],
   server: { port: 5173, strictPort: true },
   resolve: {

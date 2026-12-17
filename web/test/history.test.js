@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { candlesToPoints, historyCaption, historyCoin, historyLoader, joinHistory } from "../src/history.js";
+import { candlesToPoints, historyCaption, historyCoin, historyLoader, joinHistory, mergeTradePoints } from "../src/history.js";
 
 const lib = createRequire(import.meta.url)("../api/_history-lib.cjs");
 
@@ -110,4 +110,28 @@ test("chart history: callers that ask while a request is on its way share it; a 
   assert.equal(await bad("ETH"), null);
   clock = 11;
   assert.equal(await bad("ETH"), null);
+});
+
+test("pool points merge: the same result as the old pairwise search, in linear time for 6,000 points", () => {
+  const old = (stored, got, session) => {
+    const first = got.length ? got[0].t : Infinity;
+    const live = session.filter((x) => !stored.some((c) => c.t === x.t && c.p === x.p));
+    const merged = [...stored.filter((x) => x.t < first), ...got, ...live].sort((a, b) => a.t - b.t);
+    return merged.filter((x, i) => i === 0 || x.p !== merged[i - 1].p || x.t !== merged[i - 1].t);
+  };
+  let seed = 7;
+  const rnd = (n) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  for (let k = 0; k < 50; k++) {
+    const pts = (n, t0) => [...Array(n)].map((_, i) => ({ t: t0 + i * 5 + rnd(3), p: 1 + rnd(4) / 10 })).sort((a, b) => a.t - b.t);
+    const stored = pts(rnd(40), 0);
+    const got = pts(rnd(20), 100 + rnd(100));
+    const session = [...stored.slice(rnd(stored.length + 1)), ...pts(rnd(10), 300), ...got.slice(0, rnd(got.length + 1))];
+    assert.deepEqual(mergeTradePoints(stored, got, session), old(stored, got, session));
+  }
+  const big = [...Array(6000)].map((_, i) => ({ t: i, p: 1 + (i % 7) / 100 }));
+  const t0 = performance.now();
+  const r = mergeTradePoints(big, [], big.map((x) => ({ ...x })));
+  const ms = performance.now() - t0;
+  assert.equal(r.length, 6000);
+  assert.ok(ms < 50, `6,000 points took ${ms.toFixed(1)} ms`);
 });

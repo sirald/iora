@@ -72,3 +72,17 @@ export function historyLoader({ fetchJson, now = () => Date.now(), ttlMs = 5 * 6
     return pending;
   };
 }
+
+/**
+ * The chart's pool points after a history scan: the stored points from before the scan's first trade, the scan's
+ * trades (`got`), and the points added live in this session (in `session` but not stored). Sorted by time (stable),
+ * with a point equal to the one before it dropped. One pass over each list: the stored points are looked up by
+ * time and price in a set, not searched for each live point.
+ */
+export function mergeTradePoints(stored, got, session) {
+  const first = got.length ? got[0].t : Infinity;
+  const seen = new Set(stored.map((c) => `${c.t}:${c.p}`));
+  const live = session.filter((x) => !seen.has(`${x.t}:${x.p}`));
+  const merged = [...stored.filter((x) => x.t < first), ...got, ...live].sort((a, b) => a.t - b.t);
+  return merged.filter((x, i) => i === 0 || x.p !== merged[i - 1].p || x.t !== merged[i - 1].t);
+}

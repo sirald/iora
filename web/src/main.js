@@ -26,15 +26,13 @@ import { COPY_LABEL, copied } from "./motion.js";
 import { makeQuote, quoteMismatch, routeProblem } from "./swap-quote.js";
 import { OLD_BLEND_USDC, coinLabel, planMove, stayNewest } from "./migrate.js";
 import { PART, planMove as planMoverCall, planOrderVaultMoves, sortCoins, splitPlan } from "./mover.js";
-import { historyCaption, historyCoin, historyLoader, joinHistory } from "./history.js";
+import { historyCaption, historyCoin, historyLoader, joinHistory, mergeTradePoints } from "./history.js";
 import { coinBlurb, coinStyle, gapFrom, interestTag, MAX_GAP, markFar, pickPrice, refKind, reflectorPrice, reservesFromEvent, testnetNote, venueLine } from "./prices.js";
 import { SUGGESTED, capabilityOf, createNetWait, mustCheck, networkName, networkState, noSwitchIds } from "./network.js";
 import { groupLabel, groupSamePrice, mergeOrders } from "./order-groups.js";
 import { hashOk, pendingAdd, pendingDrop, pendingParse, pendingTooOld, txVerdict } from "./tx-status.js";
 import { hfClass, hfText, lpMax as lpMaxOf, lpSafeMax as lpSafeMaxOf, lpTotals as lpTotalsOf } from "./lend.js";
 import { dayFmt, earnedTotals, orderLives, waitFmt, waitInterest, waitSpan } from "./earned.js";
-import { StellarWalletsKit } from "swk-sdk";
-import { defaultModules } from "swk-modules";
 
 // ---------------------------------------------------------------------------
 // Settings (from web/.env.local; web/dev.sh generates it)
@@ -606,7 +604,7 @@ async function signAndSendNow(tx, label) {
   let signed;
   if (useKit) {
     try {
-      signed = await walletTimeout(StellarWalletsKit.signTransaction(tx.toXDR(), { networkPassphrase: PASS, address: me }));
+      signed = await walletTimeout(SWK.signTransaction(tx.toXDR(), { networkPassphrase: PASS, address: me }));
     } catch (e) {
       throw new Error((e && e.message) || "Signature rejected");
     }
@@ -917,9 +915,22 @@ function countTo(id, value, digits) {
 // Wallet connection
 // ---------------------------------------------------------------------------
 // Multi-wallet: with Stellar Wallets Kit installed, xBull, Albedo, Lobstr, Varial and others; otherwise Varial (Freighter) only.
-let KIT = false;
+// The kit (about 250 kB) is loaded only when the user opens the wallet list, or after a reload when the wallet
+// was chosen there before: the first page load carries Freighter only.
+const KIT = __IORA_KIT__; // built with the kit (IORA_KIT=1)
+const KIT_USED = "iora-kit-wallet"; // a wallet from the kit's list was connected in this browser
+let SWK = null; // StellarWalletsKit, once loaded and started
+let kitLoading = null;
 let useKit = false;
-if (StellarWalletsKit) {
+/** Loads and starts the kit; null if it is not in this build or cannot start (then Freighter only). */
+function loadKit() {
+  if (!KIT) return Promise.resolve(null);
+  kitLoading ??= Promise.all([import("swk-sdk"), import("swk-modules")])
+    .then(([{ StellarWalletsKit }, { defaultModules }]) => (StellarWalletsKit ? startKit(StellarWalletsKit, defaultModules) : null))
+    .catch((e) => (console.warn("Wallets kit could not load", e), null));
+  return kitLoading;
+}
+function startKit(StellarWalletsKit, defaultModules) {
   try {
     // Wallets that sign for the network in the request work on testnet without switching: listed first, labelled.
     const fast = noSwitchIds();
@@ -932,9 +943,11 @@ if (StellarWalletsKit) {
     }
     mods.sort((a, b) => Number(fast.includes(String(b.productId).toLowerCase())) - Number(fast.includes(String(a.productId).toLowerCase())));
     StellarWalletsKit.init({ modules: mods, network: PASS });
-    KIT = true;
+    SWK = StellarWalletsKit;
+    return SWK;
   } catch (e) {
     console.warn("Wallets kit could not start", e);
+    return null;
   }
 }
 if (KIT) $("connect").textContent = "Connect wallet";
@@ -1007,8 +1020,9 @@ async function disconnectWallet() {
   // and does not reconnect automatically until the user presses "Connect" again.
   try { localStorage.setItem(DISC_KEY, "1"); } catch {}
   try { sessionStorage.removeItem(WAS_CONNECTED); } catch {}
+  try { localStorage.removeItem(KIT_USED); } catch {}
   try {
-    if (useKit && StellarWalletsKit.disconnect) await StellarWalletsKit.disconnect();
+    if (useKit && SWK && SWK.disconnect) await SWK.disconnect();
   } catch {}
   location.hash = "";
   location.reload();
@@ -1028,7 +1042,7 @@ function walletCap() {
   let id = "varial";
   if (useKit) {
     try {
-      id = StellarWalletsKit.selectedModule.productId;
+      id = SWK.selectedModule.productId;
     } catch {}
   }
   return capabilityOf(id);
@@ -1037,7 +1051,7 @@ async function currentNetworkOk() {
   const cap = walletCap();
   if (!mustCheck(cap) || !cap.query) return { ok: true, name: "", unknown: true };
   try {
-    const n = useKit ? await StellarWalletsKit.getNetwork() : await getNetwork();
+    const n = useKit ? await SWK.getNetwork() : await getNetwork();
     const st = networkState(n, PASS);
     // no answer (the wallet is locked or busy): not known, so neither a warning nor "you are on Testnet now"
     return { ok: st !== "wrong", name: networkName(n), unknown: st === "unknown" };
@@ -1192,15 +1206,16 @@ function connected(address, networkOk, name) {
 }
 
 async function connect() {
-  if (KIT) {
+  if (KIT && (await loadKit())) {
     try {
-      const { address } = await StellarWalletsKit.authModal();
+      const { address } = await SWK.authModal();
       useKit = true;
+      try { localStorage.setItem(KIT_USED, "1"); } catch {}
       const r = await currentNetworkOk();
       if (!r.unknown) netGuard(r.ok, r.name);
       let name = "";
       try {
-        name = String(StellarWalletsKit.selectedModule.productName).split(" · ")[0];
+        name = String(SWK.selectedModule.productName).split(" · ")[0];
       } catch {}
       connected(address, r.ok, name);
       startNetWatch();
@@ -1395,15 +1410,17 @@ async function tryAutoConnect() {
 }
 async function autoConnect() {
   // A wallet chosen in the wallet list (xBull, LOBSTR, Albedo…) is remembered by the kit; pick it up again after a reload
-  if (KIT) {
+  let kitBefore = false;
+  try { kitBefore = localStorage.getItem(KIT_USED) === "1"; } catch {}
+  if (KIT && kitBefore && (await loadKit())) {
     try {
-      const { address } = await StellarWalletsKit.getAddress();
+      const { address } = await SWK.getAddress();
       if (validAddr(address)) {
         useKit = true;
         const r = await currentNetworkOk();
         if (!r.unknown) netGuard(r.ok, r.name);
         let name = "";
-        try { name = String(StellarWalletsKit.selectedModule.productName).split(" · ")[0]; } catch {}
+        try { name = String(SWK.selectedModule.productName).split(" · ")[0]; } catch {}
         connected(address, r.ok, name);
         startNetWatch();
         await refresh();
@@ -2324,7 +2341,16 @@ const coinSym = (t) => coinLabel(t, COINS(), short);
 async function allOpenOrders(id) {
   const cnt = await rawRead(id, "order_count");
   const n = cnt.ok ? Number(cnt.value) : 0;
-  const rows = await Promise.all([...Array(n).keys()].map((i) => rawRead(id, "get_order", [u32(i)])));
+  // Closed orders are known from earlier reads (readOrders shares the cache): only the others are read.
+  const rows = await Promise.all(
+    [...Array(n).keys()].map(async (i) => {
+      const k = doneKey(id, i);
+      if (doneOrders.has(k)) return { ok: true, value: doneOrders.get(k) };
+      const r = await rawRead(id, "get_order", [u32(i)]);
+      keepIfDone(id, i, r);
+      return r;
+    }),
+  );
   const out = [];
   for (const [i, r] of rows.entries()) {
     if (!r.ok || !r.value || orderStatus(r.value) !== "Open") continue;
@@ -3544,8 +3570,12 @@ async function renderHistory() {
 
 // A filled or cancelled order never changes again: it is not read again on every refresh (the RPC load must not
 // grow with the number of orders). Open orders are read from the chain every time.
-const doneOrders = new Map(); // "vault:id" -> order
-const doneFollowUps = new Map(); // "vault:id" -> automatic sell setting (or null)
+const doneOrders = new Map(); // "network:vault:id" -> order (see doneKey)
+/** The cache key of a closed order: the network, the vault's contract address (not the app's handle) and the id. */
+const doneKey = (v, id) => `${PASS}:${realId(v)}:${id}`;
+/** A filled or cancelled order is kept: it never changes again. */
+const keepIfDone = (v, id, r) => r.ok && r.value && ["Filled", "Cancelled"].includes(orderStatus(r.value)) && doneOrders.set(doneKey(v, id), r.value);
+const doneFollowUps = new Map(); // doneKey -> automatic sell setting (or null)
 const orderStatus = (o) => (Array.isArray(o.status) ? o.status[0] : o.status?.tag || String(o.status));
 /** The orders of vault `v` (this side's; with `all`, the vault's other markets and directions too, marked `foreign`). */
 async function readOrders(v, all = false) {
@@ -3553,10 +3583,10 @@ async function readOrders(v, all = false) {
   const n = cnt.ok ? Number(cnt.value) : 0;
   const reads = await Promise.all(
     [...Array(n).keys()].map(async (id) => {
-      const k = `${v}:${id}`;
+      const k = doneKey(v, id);
       if (doneOrders.has(k)) return { ok: true, value: doneOrders.get(k) };
       const r = await read(v, "get_order", [u32(id)]);
-      if (r.ok && ["Filled", "Cancelled"].includes(orderStatus(r.value))) doneOrders.set(k, r.value);
+      keepIfDone(v, id, r);
       return r;
     }),
   );
@@ -3590,7 +3620,7 @@ const autoSecs = (v) => (noEnd(v) ? 100 * 365 * 86400 : AUTO_DAYS * 86400);
 /** Review boxes: said about the sell order of a take profit where the vault keeps it without an end time. */
 const autoSpan = (v) => (noEnd(v) ? "open until you cancel" : "");
 const vaultVer = new Map(); // vault address -> version (0: older than 8)
-const doneSchedules = new Map(); // "vault:id" -> schedule | null, for orders that can no longer change
+const doneSchedules = new Map(); // doneKey -> schedule | null, for orders that can no longer change
 async function vaultVersion(v) {
   const h = sideOf(v);
   if (!h) return 0;
@@ -3604,7 +3634,7 @@ async function attachSchedules(v, rows) {
   if (!rows.length || (await vaultVersion(v)) < 11) return;
   await Promise.all(
     rows.map(async (o) => {
-      const k = `${v}:${o.id}`;
+      const k = doneKey(v, o.id);
       if (doneSchedules.has(k)) return void (o.dca = doneSchedules.get(k));
       const r = await read(v, "get_schedule", [u32(o.id)]);
       if (!r.ok) return;
@@ -3683,7 +3713,7 @@ async function renderOrders() {
   if (V3.buy) {
     await Promise.all(
       rows.map(async (o) => {
-        const k = `${vault}:${o.id}`;
+        const k = doneKey(vault, o.id);
         if (doneFollowUps.has(k)) {
           if (doneFollowUps.get(k)) fus.set(o.id, doneFollowUps.get(k));
           return;
@@ -6588,10 +6618,7 @@ async function tradeHistory() {
       const t0 = Number(out.h.oldestLedgerCloseTime) || Math.floor(Date.now() / 1000) - (out.h.latestLedger - out.h.oldestLedger) * 5;
       if (!cache.pts.length || cache.pts[cache.pts.length - 1].p === TR.spot) out.got.push({ t: t0, p: TR.spot });
     }
-    const first = out.got.length ? out.got[0].t : Infinity;
-    const live = TR.pts.filter((x) => !cache.pts.some((c) => c.t === x.t && c.p === x.p)); // points added live in this session
-    const merged = [...cache.pts.filter((x) => x.t < first), ...out.got, ...live].sort((a, b) => a.t - b.t);
-    TR.pts = merged.filter((x, i) => i === 0 || x.p !== merged[i - 1].p || x.t !== merged[i - 1].t);
+    TR.pts = mergeTradePoints(cache.pts, out.got, TR.pts);
     pxCacheSet(pair, out.cursor || cache.cursor, TR.pts);
   }
   const distinct = new Set(TR.pts.map((x) => x.p)).size;
