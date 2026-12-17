@@ -45,6 +45,20 @@ runs the code hash the factory was created with.
 
 ## Does the code on chain match this repository?
 
+The record of what runs on chain is [`deployments.json`](deployments.json): one entry per network, contract and
+address, with the wasm hash on chain and the commit that builds it (`null` while none is known). The table below is
+written from it, and the release workflow checks that it still shows every recorded hash and address.
+`scripts/check-deployments.mjs` compares a build with that record file by file: the hash of `iora_filler.wasm` is
+compared only with the filler's record on that network, so a hash that appears only in the "built from this
+repository" column, or belongs to another contract, never passes. Each file is **same**, **differs**, **not recorded**
+(the earlier two-vault design) or **unknown** (no record).
+
+```bash
+bash scripts/test.sh                       # build (writes wasm/BUILD-MANIFEST.txt) and test
+node scripts/check-deployments.mjs         # the build against the testnet record
+bash scripts/verify-onchain.sh             # read-only: what each recorded address runs now, against the record
+```
+
 The wasm hash on chain was compared with a build of this repository (`bash scripts/test.sh`, Stellar CLI 30.0.1,
 rustc 1.99.1, the toolchain pinned in `rust-toolchain.toml`) on 7 December 2026.
 
@@ -67,7 +81,17 @@ Why the filler differs: it was deployed on 24 November 2026, built with soroban-
 contracts moved to soroban-sdk 30.0.0 (API changes only, no change in the filler's logic), which changes the compiled
 bytes. Unlike the batch, rebuilding the 24 and 25 November commits with their own lockfile and Stellar CLI 28.1.0 does
 not give the hash on chain either (it gives `658561fe…`), so the deployed filler cannot be matched to a commit of this
-repository. It will be redeployed from a tagged release.
+repository. Until it is redeployed, the local tests of the filler say nothing about the filler on testnet.
+
+### Redeploying the filler from a release
+
+1. Tag a release (`vX.Y.Z`). The release workflow builds `iora_filler.wasm` from the tag on GitHub, attests it and
+   publishes it with its hash.
+2. Deploy exactly that file (`gh release download vX.Y.Z -p iora_filler.wasm`, then `gh attestation verify
+   iora_filler.wasm --repo sirald/iora`), not a local build.
+3. Point the keeper and the app at the new address, and record it in `deployments.json`: address, `sha256` (the
+   released file's), `source_commit` (the tag's commit), `deployed`. Update the tables of this document.
+4. `bash scripts/verify-onchain.sh` must report **same** for every address.
 
 ### Checking it yourself
 

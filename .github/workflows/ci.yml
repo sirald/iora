@@ -3,6 +3,7 @@ name: CI
 # Builds every contract with the pinned toolchain and Stellar CLI, then runs the contract tests (scripts/test.sh,
 # the same script used locally). The wasm hashes of the build are written to the run summary, so a change that alters
 # the bytes of a deployed contract is visible on every pull request.
+# The JavaScript job (web, keeper, bots, monitor: their tests and the web build) is required as well.
 
 on:
   push:
@@ -63,3 +64,19 @@ jobs:
             grep -E 'test result|FAILED|DONE' test-result.txt 2> /dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  js:
+    name: JavaScript (web build + tests of web, keeper, price bot, borrower bot, monitor)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22 # the keeper server's Node
+
+      - name: Tests and web build
+        run: bash scripts/test-js.sh
