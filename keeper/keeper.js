@@ -3837,14 +3837,26 @@ const crossKey = (a, b) => (a.key < b.key ? `x:${a.key}|${b.key}` : `x:${b.key}|
 // The work is bounded: at most CROSS_MAX_CANDIDATES orders (CROSS_PER_VAULT per vault, vaults in turn),
 // CROSS_PER_ORDER partners per order, and per scan at most CROSS_MAX_PAIRS pairs, CROSS_MAX_QUOTES price quotes and
 // CROSS_MAX_MS. Where it stops, the next scan goes on (rotating vault cursor and order offset), so the pool pass,
-// the heartbeat and TTL upkeep always get their turn.
-const crossState = { cursor: 0, offset: 0, lastCut: 0 };
+// the heartbeat and TTL upkeep always get their turn. The time limit counts from the start of the pass, so the
+// vault reads that gather the candidates count too; if they use it up, the next scan starts at the vault where
+// this one stopped (prepFrom). crossStats says how long gathering (prep_ms) and matching (match_ms) took.
+const crossState = { cursor: 0, offset: 0, lastCut: 0, prepFrom: 0 };
 async function crossPass(vaults, maxMs = CROSS_MAX_MS) {
   crossedNow.clear();
   if (!CROSS) return 0;
+  const budget = new WorkBudget({ pairs: CROSS_MAX_PAIRS, quotes: CROSS_MAX_QUOTES, ms: maxMs });
   const now = Math.floor(Date.now() / 1000);
   const groups = [];
-  for (const v of vaults) {
+  const from = vaults.length ? crossState.prepFrom % vaults.length : 0;
+  const order = [...vaults.slice(from), ...vaults.slice(0, from)];
+  let prepCut = false;
+  crossState.prepFrom = 0;
+  for (const [vi, v] of order.entries()) {
+    if (!budget.canStart(0)) {
+      prepCut = true;
+      crossState.prepFrom = (from + vi) % vaults.length; // the next scan starts with this vault
+      break;
+    }
     const st = book.get(v);
     if (!st || !st.open.length || !st.orders) continue;
     let pc;
@@ -3876,10 +3888,13 @@ async function crossPass(vaults, maxMs = CROSS_MAX_MS) {
   }
   const { list, nextCursor } = takeCandidates(groups, crossState.cursor, { max: CROSS_MAX_CANDIDATES, perVault: CROSS_PER_VAULT });
   crossState.cursor = nextCursor;
-  if (list.length < 2) return 0;
+  const prepMs = Date.now() - budget.start;
+  if (list.length < 2) {
+    crossStats = { candidates: list.length, pairs: 0, quotes: 0, cut: prepCut, prep_ms: prepMs, match_ms: 0, prep_cut: prepCut };
+    return 0;
+  }
   const used = new Set();
   const skipA = new Set(); // the network did not take a cross for this order: its other partners wait for the next ledger
-  const budget = new WorkBudget({ pairs: CROSS_MAX_PAIRS, quotes: CROSS_MAX_QUOTES, ms: maxMs });
   let done = 0;
   let lastIndex = null;
   let cut = false;
@@ -3911,14 +3926,15 @@ async function crossPass(vaults, maxMs = CROSS_MAX_MS) {
   }
   // The next scan starts after the last order that got a try (all orders get their turn over several scans).
   crossState.offset = lastIndex === null ? 0 : (lastIndex + 1) % list.length;
-  if (cut && Date.now() - crossState.lastCut > 10 * 60_000) {
+  const matchMs = Date.now() - budget.start - prepMs;
+  if ((cut || prepCut) && Date.now() - crossState.lastCut > 10 * 60_000) {
     crossState.lastCut = Date.now();
     log(
-      `crossing: work limit reached (${budget.pairs} pairs, ${budget.quotes} quotes, ${Date.now() - budget.start} ms; ` +
-        `${list.length} candidates); the rest goes on in the next scans`,
+      `crossing: work limit reached (${budget.pairs} pairs, ${budget.quotes} quotes, ${prepMs} ms gathering + ${matchMs} ms matching; ` +
+        `${list.length} candidates${prepCut ? `, gathering stopped before vault ${crossState.prepFrom + 1} of ${vaults.length}` : ""}); the rest goes on in the next scans`,
     );
   }
-  crossStats = { candidates: list.length, pairs: budget.pairs, quotes: budget.quotes, cut };
+  crossStats = { candidates: list.length, pairs: budget.pairs, quotes: budget.quotes, cut: cut || prepCut, prep_ms: prepMs, match_ms: matchMs, prep_cut: prepCut };
   return done;
 }
 let crossStats = null;

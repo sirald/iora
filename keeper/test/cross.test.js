@@ -100,7 +100,7 @@ const start = source.indexOf("const crossState = ");
 const end = source.indexOf("\n// ---------------------------------------------------------------------------", start);
 const extracted = source.slice(start, end).replace(/^const crossState = /m, "var crossState = ").replace(/^let crossStats = null;/m, "var crossStats = null;");
 
-function runCrossPass({ perVaultOrders = 24, vaults = 2, rounds = 1, limits = {}, amount = S * 100n } = {}) {
+function runCrossPass({ perVaultOrders = 24, vaults = 2, rounds = 1, limits = {}, amount = S * 100n, pairMs = 0, maxMs } = {}) {
   const book = new Map();
   const names = Array.from({ length: vaults }, (_, i) => `vault${i}`);
   names.forEach((vault, vi) => {
@@ -121,7 +121,12 @@ function runCrossPass({ perVaultOrders = 24, vaults = 2, rounds = 1, limits = {}
     crossedNow: new Set(),
     Date,
     book,
-    pair: async () => ({ v10: true, v11: false, fees: {} }),
+    pairReads: [],
+    pair: async (v) => {
+      ctx.pairReads.push(v);
+      if (pairMs) await new Promise((r) => setTimeout(r, pairMs));
+      return { v10: true, v11: false, fees: {} };
+    },
     closed: new Set(),
     failGuard: { pausedUntil: () => 0 },
     schedules: new Map(),
@@ -147,13 +152,18 @@ function runCrossPass({ perVaultOrders = 24, vaults = 2, rounds = 1, limits = {}
   });
   vm.runInContext(extracted, ctx);
   const perRound = [];
+  const readsPerRound = [];
+  const statsPerRound = [];
   return (async () => {
     for (let r = 0; r < rounds; r++) {
       const before = calls.length;
-      await ctx.crossPass(names);
+      const readsBefore = ctx.pairReads.length;
+      await (maxMs ? ctx.crossPass(names, maxMs) : ctx.crossPass(names));
       perRound.push(calls.length - before);
+      readsPerRound.push(ctx.pairReads.slice(readsBefore));
+      statsPerRound.push(ctx.crossStats);
     }
-    return { calls, perRound, stats: ctx.crossStats };
+    return { calls, perRound, stats: ctx.crossStats, readsPerRound, statsPerRound };
   })();
 }
 
@@ -179,5 +189,20 @@ describe("crossPass (keeper.js) under load", () => {
   test("dust orders are never crossed (the pool pass's rule): two 1-unit orders cost a fee and pay nothing", async () => {
     const { calls } = await runCrossPass({ perVaultOrders: 24, vaults: 2, rounds: 3, amount: 1n });
     assert.equal(calls.length, 0);
+  });
+
+  test("the time limit counts from the start: slow vault reads stop the pass, and the next scan goes on from that vault", async () => {
+    // 8 vaults, each read takes 60 ms, 200 ms in all: the reads alone use the time up.
+    const { readsPerRound, statsPerRound, calls } = await runCrossPass({ perVaultOrders: 2, vaults: 8, rounds: 2, pairMs: 60, maxMs: 200 });
+    const [r1, r2] = readsPerRound;
+    const s1 = statsPerRound[0];
+    assert.ok(s1.prep_cut, "gathering was cut");
+    assert.ok(s1.prep_ms >= 150 && s1.prep_ms < 600, `prep ${s1.prep_ms} ms`);
+    assert.equal(s1.match_ms, 0);
+    assert.equal(calls.length, 0, "no pair started after the time was used up");
+    assert.ok(r1.length >= 3 && r1.length < 8, `scan 1 read ${r1.join(",")}`);
+    assert.deepEqual(r1, r1.map((_, i) => `vault${i}`));
+    // the second scan starts at the first vault the first one did not reach
+    assert.equal(r2[0], `vault${r1.length}`, `scan 2 read ${r2.join(",")}`);
   });
 });
