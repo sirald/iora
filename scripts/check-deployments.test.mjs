@@ -5,17 +5,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { compareBuild, compareOne, docDrift, markdown, parseManifest } from "./check-deployments.mjs";
+import { compareBuild, compareOne, docDrift, main, markdown, parseManifest, validateRecord } from "./check-deployments.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const h = (c) => c.repeat(64);
+const id = (c) => `C${c.repeat(55)}`;
 const record = {
   networks: {
     testnet: [
-      { contract: "Factory", wasm: "iora_factory.wasm", address: "CFACT", sha256: h("a") },
-      { contract: "Filler", wasm: "iora_filler.wasm", address: "CFILL", sha256: h("b") },
+      { contract: "Factory", wasm: "iora_factory.wasm", address: id("F"), sha256: h("a") },
+      { contract: "Filler", wasm: "iora_filler.wasm", address: id("L"), sha256: h("b") },
     ],
-    mainnet: [{ contract: "Factory", wasm: "iora_factory.wasm", address: "CMAIN", sha256: h("c") }],
+    mainnet: [{ contract: "Factory", wasm: "iora_factory.wasm", address: id("M"), sha256: h("c") }],
   },
   not_recorded: { "order_vault.wasm": "old design" },
 };
@@ -73,5 +74,119 @@ test("this repository: the record matches the document, and the last recorded bu
 });
 
 test("a document missing a record's hash is out of date", () => {
-  assert.equal(docDrift(record, `${h("a")} CFACT ${h("c")} CMAIN`).length, 2); // the filler's hash and address
+  const doc = `| Factory | ${h("a")} ${id("F")} |\n| Factory | ${h("c")} ${id("M")} |`;
+  assert.equal(docDrift(record, doc).length, 2); // the filler's hash and address
+});
+
+test("the record is valid, and an invalid one stops the check", () => {
+  assert.deepEqual(validateRecord(record), []);
+  const rec = JSON.parse(fs.readFileSync(path.join(root, "docs/deployments.json"), "utf8"));
+  assert.deepEqual(validateRecord(rec), []);
+  const bad = {
+    networks: {
+      testnet: [
+        { contract: "Filler", wasm: "iora_filler.wasm", address: id("L"), sha256: h("B") }, // uppercase hash
+        { contract: "Filler", wasm: "iora_filler.wasm", address: "CFILL", sha256: h("b") }, // not a contract id
+        { contract: "Mover", wasm: "iora_mover.wasm", address: id("V"), sha256: h("d") },
+        { contract: "Mover", wasm: "iora_mover.wasm", address: id("V"), sha256: h("e") }, // a second current record
+        { contract: "Vault", wasm: "iora_vault.wasm", address: null, sha256: h("f") }, // no address, no deployed_by
+        { contract: "Batch", wasm: "iora_batch.wasm", address: id("B"), sha256: h("1"), status: "old" },
+      ],
+    },
+  };
+  const errs = validateRecord(bad);
+  assert.equal(errs.length, 5, errs.join("\n"));
+  const lines = [];
+  const code = main(["--record", "r.json", "--manifest", "m.txt"], {
+    read: (p) => (p.endsWith("r.json") ? JSON.stringify(bad) : `wasm iora_filler.wasm sha256=${h("b")}`),
+    log: (l) => lines.push(l),
+    err: (l) => lines.push(l),
+  });
+  assert.equal(code, 2);
+  assert.ok(lines.every((l) => l.startsWith("invalid record:")));
+});
+
+test("only current records count: a retired address's hash does not pass", () => {
+  const rec = {
+    networks: {
+      testnet: [
+        { contract: "Filler", wasm: "iora_filler.wasm", address: id("O"), sha256: h("b"), status: "retired" },
+        { contract: "Filler", wasm: "iora_filler.wasm", address: id("N"), sha256: h("d") },
+      ],
+    },
+  };
+  assert.deepEqual(validateRecord(rec), []);
+  assert.equal(compareOne("iora_filler.wasm", h("b"), rec, "testnet").status, "differs");
+  const same = compareOne("iora_filler.wasm", h("d"), rec, "testnet");
+  assert.equal(same.status, "same");
+  assert.equal(same.address, id("N"));
+  // retired only: no current record of the file
+  rec.networks.testnet[1].status = "retired";
+  assert.equal(compareOne("iora_filler.wasm", h("d"), rec, "testnet").status, "unknown");
+});
+
+test("every current address of a file must run the build: one matching address is not enough", () => {
+  const rec = {
+    networks: {
+      testnet: [
+        { contract: "Filler", wasm: "iora_filler.wasm", address: id("A"), sha256: h("d") },
+        { contract: "Filler", wasm: "iora_filler.wasm", address: id("B"), sha256: h("b") },
+      ],
+    },
+  };
+  const r = compareOne("iora_filler.wasm", h("d"), rec, "testnet");
+  assert.equal(r.status, "differs");
+  assert.deepEqual(r.mismatched, [{ address: id("B"), sha256: h("b") }]);
+  assert.match(markdown([r], "testnet"), new RegExp(`\\*\\*differs\\*\\*: on chain \`${h("b")}\` at \`${id("B")}\``));
+});
+
+test("code deployed by another contract is bound to that contract", () => {
+  const rec = {
+    networks: {
+      testnet: [
+        { contract: "Factory", wasm: "iora_factory.wasm", address: id("F"), sha256: h("a") },
+        { contract: "Vault", wasm: "iora_vault.wasm", address: null, deployed_by: id("F"), sha256: h("d") },
+      ],
+    },
+  };
+  assert.deepEqual(validateRecord(rec), []);
+  assert.equal(compareOne("iora_vault.wasm", h("d"), rec, "testnet").address, `deployed by ${id("F")}`);
+  rec.networks.testnet[1].deployed_by = id("X"); // not a current address
+  assert.equal(validateRecord(rec).length, 1);
+});
+
+test("the document must show a hash in its own contract's row, not anywhere", () => {
+  // the filler's hash sits in the factory's row: does not count
+  const doc = `| Factory | ${h("a")} ${id("F")} ${h("b")} |\n| Filler | ${id("L")} |\n| Factory | ${h("c")} ${id("M")} |`;
+  const drift = docDrift(record, doc);
+  assert.equal(drift.length, 1);
+  assert.match(drift[0], /Filler: hash/);
+  // outside a table: does not count either
+  assert.equal(docDrift(record, `${doc}\nFiller ${h("b")}`).length, 1);
+  assert.equal(docDrift(record, `${doc}\n| Filler (version 3) | ${h("b")} |`).length, 0);
+});
+
+test("recording a redeploy: the old address is retired, the new one current, and a rollback swaps them back", async () => {
+  const { recordDeployment } = await import("./record-deployment.mjs");
+  const rec = JSON.parse(fs.readFileSync(path.join(root, "docs/deployments.json"), "utf8"));
+  const OLD = "CA4QUID65J4PINAJSYTQ7O4GUO2WDKVAMDPCOOEAFOTR6GWLXYGS4A7X";
+  const NEW = id("N");
+  const built = "b6a5f0fcedf839e7fe67d143c337e418d9030a684a1c31550b6840895bce22e8";
+  const after = recordDeployment(rec, { network: "testnet", wasm: "iora_filler.wasm", address: NEW, sha256: built, source_commit: "abc", deployed: "2026-12-19", replaces: OLD });
+  assert.deepEqual(validateRecord(after), []);
+  assert.equal(compareOne("iora_filler.wasm", built, after, "testnet").status, "same");
+  assert.equal(compareOne("iora_filler.wasm", "21cf0095472a4e3fbb2b3fcb2a0af34d10f93556223711faf03a2bf0ac9d7a2c", after, "testnet").status, "differs");
+  const old = after.networks.testnet.find((r) => r.address === OLD);
+  assert.equal(old.status, "retired");
+  assert.equal(old.replaced_by, NEW);
+  // the original is untouched
+  assert.equal(rec.networks.testnet.find((r) => r.address === OLD).status, undefined);
+  // rollback: the old address is current again with its recorded hash
+  const back = recordDeployment(after, { network: "testnet", wasm: "iora_filler.wasm", address: OLD, sha256: old.sha256, deployed: "2026-12-20", replaces: NEW });
+  assert.equal(compareOne("iora_filler.wasm", old.sha256, back, "testnet").status, "same");
+  assert.equal(back.networks.testnet.find((r) => r.address === NEW).status, "retired");
+  // wrong arguments write nothing
+  assert.throws(() => recordDeployment(rec, { network: "testnet", wasm: "iora_filler.wasm", address: NEW, sha256: built, deployed: "x", replaces: id("Z") }), /no iora_filler.wasm record/);
+  assert.throws(() => recordDeployment(rec, { network: "testnet", wasm: "iora_filler.wasm", address: "CBAD", sha256: built, deployed: "x", replaces: OLD }), /not a valid record/);
+  assert.throws(() => recordDeployment(rec, { network: "testnet", wasm: "iora_filler.wasm", address: OLD, sha256: built, deployed: "x" }), /is recorded with/);
 });
