@@ -171,6 +171,11 @@ impl MockPool {
     pub fn b_tokens(env: Env, token: Address, who: Address) -> i128 {
         bt_of(&env, &token, &who)
     }
+
+    /// Imitates borrowers taking a reserve's cash out of the pool (withdrawals then fail for want of liquidity).
+    pub fn lend_out(env: Env, token: Address, to: Address, amount: i128) {
+        TokenClient::new(&env, &token).transfer(&env.current_contract_address(), &to, &amount);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -242,10 +247,21 @@ impl MockOracle {
         env.storage().instance().set(&(symbol_short!("op"), asset), &price);
     }
 
+    /// The time the price of `asset` was published (default: now). An old one is stale; a future one is invalid.
+    pub fn set_time(env: Env, asset: Address, timestamp: u64) {
+        env.storage().instance().set(&(symbol_short!("ot"), asset), &timestamp);
+    }
+
+    /// No price for `asset` at all.
+    pub fn remove(env: Env, asset: Address) {
+        env.storage().instance().remove(&(symbol_short!("op"), asset));
+    }
+
     pub fn lastprice(env: Env, asset: OracleAsset) -> Option<PriceData> {
         let OracleAsset::Stellar(a) = asset else { return None };
-        let price: Option<i128> = env.storage().instance().get(&(symbol_short!("op"), a));
-        price.map(|p| PriceData { price: p, timestamp: env.ledger().timestamp() })
+        let price: Option<i128> = env.storage().instance().get(&(symbol_short!("op"), a.clone()));
+        let at: u64 = env.storage().instance().get(&(symbol_short!("ot"), a)).unwrap_or(env.ledger().timestamp());
+        price.map(|p| PriceData { price: p, timestamp: at })
     }
 }
 
@@ -1554,4 +1570,138 @@ fn awaited_counts_the_reverse_leg_of_a_follow_up_order() {
     s.v.execute(&s.filler, &1, &size, &None);
     assert_eq!(s.v.get_order(&1).status, OrderStatus::Filled);
     assert_eq!(s.v.awaited(&s.usdc.address), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Pre-launch review (18 Dec 2026): liquidity and oracle data on v14
+// ---------------------------------------------------------------------------
+
+/// The vault's view of an order and its funds, to show that a failed fill changed nothing.
+fn snapshot(s: &S, id: u32) -> (i128, i128, i128, i128, i128, i128, OrderStatus) {
+    let o = s.v.get_order(&id);
+    (
+        s.v.balance(&s.usdc.address),
+        s.v.reserved(&s.usdc.address),
+        s.pool.b_tokens(&s.usdc.address, &s.v.address),
+        s.v.balance(&s.xlm.address),
+        o.filled_in,
+        o.filled_out,
+        o.status,
+    )
+}
+
+#[test]
+fn review_low_pool_liquidity_fails_whole_then_a_smaller_fill_goes_and_the_rest_cancels() {
+    let s = setup();
+    s.v.deposit(&s.usdc.address, &(1_000 * U));
+    // 400 USDC for XLM at no more than 0.20 USDC per XLM, in parts of at least 100.
+    let id = s.v.place_order(&s.usdc.address, &s.xlm.address, &(400 * U), &2_000_000, &(100 * U), &IMPACT, &(NOW + DAY), &true);
+    // Borrowers took the pool's USDC: 200 is left (the pool held the vault's 1,000 and 1,000 of its own).
+    s.pool.lend_out(&s.usdc.address, &s.filler, &(1_800 * U));
+    let before = snapshot(&s, id);
+    assert_eq!(before, (1_000 * U, 400 * U, 1_000 * U, 0, 0, 0, OrderStatus::Open));
+
+    // The full fill needs 400 from the pool: it fails as a whole, nothing moves.
+    assert!(s.v.try_execute(&s.filler, &id, &(400 * U), &None).is_err());
+    assert_eq!(snapshot(&s, id), before);
+    assert_eq!(s.usdc.balance(&s.v.address), 0);
+    assert_eq!(s.xlm.balance(&s.v.address), 0);
+
+    // A fill the pool can pay goes through.
+    assert_eq!(s.v.execute(&s.filler, &id, &(150 * U), &None), 750 * U);
+    let o = s.v.get_order(&id);
+    assert_eq!((o.filled_in, o.filled_out, o.status), (150 * U, 750 * U, OrderStatus::Open));
+    // What is left of the order and what the owner can take back agree.
+    assert_eq!(s.v.reserved(&s.usdc.address), 250 * U);
+    assert_eq!(s.v.balance(&s.usdc.address), 850 * U);
+    assert_eq!(s.v.balance(&s.xlm.address), 750 * U);
+    s.v.cancel_order(&id);
+    assert_eq!(s.v.reserved(&s.usdc.address), 0);
+    assert_eq!(s.v.balance(&s.usdc.address), 850 * U);
+    assert_eq!(s.v.get_order(&id).filled_in, 150 * U);
+    // A cancelled order does not fill.
+    assert!(s.v.try_execute(&s.filler, &id, &(100 * U), &None).is_err());
+}
+
+/// A banded DCA plan (no price limit: the oracle band is its only protection), USDC -> XLM, 100 per part, band 3%.
+fn banded_dca(s: &S) -> u32 {
+    s.v.deposit(&s.usdc.address, &(1_000 * U));
+    s.oracle.set_price(&s.usdc.address, &10_000_000);
+    s.oracle.set_price(&s.xlm.address, &2_000_000);
+    s.v.place_dca(&s.usdc.address, &s.xlm.address, &(100 * U), &0, &HOUR, &MAX_PRICE, &IMPACT, &300, &(NOW + DAY), &true)
+}
+
+#[test]
+fn review_banded_dca_does_not_fill_on_a_stale_future_missing_or_zero_oracle_price() {
+    let s = setup();
+    let id = banded_dca(&s);
+    let before = snapshot(&s, id);
+    let no = Err(Ok(ce(Error::OracleUnavailable)));
+
+    // Older than ORACLE_MAX_AGE_SECS (600 s).
+    s.oracle.set_time(&s.xlm.address, &(NOW - ORACLE_MAX_AGE_SECS - 1));
+    assert_eq!(s.v.try_execute(&s.filler, &id, &(100 * U), &None), no);
+    // From the future.
+    s.oracle.set_time(&s.xlm.address, &(NOW + 1));
+    assert_eq!(s.v.try_execute(&s.filler, &id, &(100 * U), &None), no);
+    // The other token's price stale.
+    s.oracle.set_time(&s.xlm.address, &NOW);
+    s.oracle.set_time(&s.usdc.address, &(NOW - ORACLE_MAX_AGE_SECS - 1));
+    assert_eq!(s.v.try_execute(&s.filler, &id, &(100 * U), &None), no);
+    s.oracle.set_time(&s.usdc.address, &NOW);
+    // No price at all, and a zero price.
+    s.oracle.remove(&s.xlm.address);
+    assert_eq!(s.v.try_execute(&s.filler, &id, &(100 * U), &None), no);
+    s.oracle.set_price(&s.xlm.address, &0);
+    assert_eq!(s.v.try_execute(&s.filler, &id, &(100 * U), &None), no);
+    // Nothing moved, and no part was counted.
+    assert_eq!(snapshot(&s, id), before);
+    assert_eq!(s.v.get_schedule(&id).unwrap().done, 0);
+
+    // Exactly ORACLE_MAX_AGE_SECS old is still valid.
+    s.oracle.set_price(&s.xlm.address, &2_000_000);
+    s.oracle.set_time(&s.xlm.address, &(NOW - ORACLE_MAX_AGE_SECS));
+    assert_eq!(s.v.execute(&s.filler, &id, &(100 * U), &None), 500 * U);
+    assert_eq!(s.v.get_schedule(&id).unwrap().done, 1);
+}
+
+#[test]
+fn review_banded_dca_band_edge() {
+    let s = setup();
+    let id = banded_dca(&s);
+    // Oracle-fair for 100 USDC is 500 XLM; a 3% band accepts 485 at the least.
+    s.router.set_price(&s.usdc.address, &s.xlm.address, &48_499_999); // 484.99999 XLM
+    assert_eq!(s.v.try_execute(&s.filler, &id, &(100 * U), &None), Err(Ok(ce(Error::PriceDeviation))));
+    assert_eq!(s.v.get_schedule(&id).unwrap().done, 0);
+    s.router.set_price(&s.usdc.address, &s.xlm.address, &48_500_000); // exactly 485
+    assert_eq!(s.v.execute(&s.filler, &id, &(100 * U), &None), 485 * U);
+    assert_eq!(s.v.get_schedule(&id).unwrap().done, 1);
+}
+
+#[test]
+fn review_stop_order_does_not_trigger_or_fill_without_a_valid_oracle_price() {
+    let s = setup();
+    s.v.deposit(&s.xlm.address, &(1_000 * U));
+    s.oracle.set_price(&s.usdc.address, &10_000_000);
+    s.oracle.set_price(&s.xlm.address, &1_500_000); // at the trigger
+    let trigger = 10_000_000 * SCALE / 1_500_000;
+    let limit = 10_000_000 * SCALE / 1_400_000;
+    let id = s.v.place_stop_order(&s.xlm.address, &s.usdc.address, &(900 * U), &trigger, &limit, &(100 * U), &IMPACT, &(NOW + DAY), &300, &false);
+    s.router.set_price(&s.xlm.address, &s.usdc.address, &1_480_000);
+    let no = Err(Ok(ce(Error::OracleUnavailable)));
+
+    s.oracle.set_time(&s.xlm.address, &(NOW - ORACLE_MAX_AGE_SECS - 1));
+    assert_eq!(s.v.try_execute(&s.filler, &id, &(900 * U), &None), no);
+    s.oracle.set_time(&s.xlm.address, &(NOW + 60));
+    assert_eq!(s.v.try_execute(&s.filler, &id, &(900 * U), &None), no);
+    s.oracle.set_time(&s.xlm.address, &NOW);
+    s.oracle.remove(&s.usdc.address);
+    assert_eq!(s.v.try_execute(&s.filler, &id, &(900 * U), &None), no);
+    let o = s.v.get_order(&id);
+    assert_eq!((o.filled_in, o.status), (0, OrderStatus::Open));
+    assert_eq!(s.v.reserved(&s.xlm.address), 900 * U);
+
+    // With a valid price again it fills (within the 3% band: 133.2 USDC, oracle-fair 135).
+    s.oracle.set_price(&s.usdc.address, &10_000_000);
+    assert_eq!(s.v.execute(&s.filler, &id, &(900 * U), &None), 1_332_000_000);
 }
