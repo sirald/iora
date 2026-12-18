@@ -26,6 +26,9 @@ REPO="${GH_REPO:-sirald/iora}"
 NET=testnet
 EXPECT_VERSION="${EXPECT_VERSION:-3}"
 WASM=iora_filler.wasm
+# the record step needs node: check before anything is deployed (in WSL, node may be only on the Windows side)
+NODE=$(command -v node || command -v node.exe || true)
+[ -n "$NODE" ] || { echo "node not found (needed to record the deployment): nothing done."; exit 2; }
 
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
@@ -65,7 +68,7 @@ echo "new filler: $NEW (hash $onchain, version $ver)"
 
 echo "===== 3) Record ====="
 printf 'FILLER=%s\nFILLER_PREV=%s\nAQUA_ROUTER=%s\nPHOENIX_MULTIHOP=%s\n' "$NEW" "$OLD" "${AQUA_ROUTER:-}" "${PHOENIX_MULTIHOP:-}" > testnet/filler.env
-node scripts/record-deployment.mjs --network $NET --wasm $WASM --address "$NEW" --sha256 "$sha" --source-commit "$commit" \
+"$NODE" scripts/record-deployment.mjs --network $NET --wasm $WASM --address "$NEW" --sha256 "$sha" --source-commit "$commit" \
   --deployed "$(date -u +%Y-%m-%d)" ${OLD:+--replaces "$OLD"} \
   --verified "$(date -u +%Y-%m-%d): deployed from release $TAG ($REPO), attested; on chain hash checked"
 echo "DONE. Next (each approved separately): docs tables, keeper push, web deploy, bash scripts/verify-onchain.sh"

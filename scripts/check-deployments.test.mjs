@@ -43,11 +43,12 @@ test("a hash recorded for another file or another network does not pass (the old
   assert.equal(compareOne("iora_factory.wasm", h("c"), record, "mainnet").status, "same");
 });
 
-test("this repository: the record matches the document, and the last recorded build's filler differs", () => {
+test("this repository: the record matches the document, and the 7 Dec build's batch differs while the filler matches its redeploy", () => {
   const rec = JSON.parse(fs.readFileSync(path.join(root, "docs/deployments.json"), "utf8"));
   const doc = fs.readFileSync(path.join(root, "docs/DEPLOYMENTS.md"), "utf8");
   assert.deepEqual(docDrift(rec, doc), []);
-  // the 7 Dec 2026 build (docs/DEPLOYMENTS.md "Built from this repository" column): five same, batch and filler differ
+  // the 7 Dec 2026 build (docs/DEPLOYMENTS.md "Built from this repository" column): six same (the filler since its
+  // 18 Dec 2026 redeploy from release v0.1.0), the batch differs
   const built = new Map([
     ["iora_vault.wasm", "d5932d9b33db89a9035abcd80f29e14ca12d724d241fc02263ee81b122e69b1c"],
     ["iora_factory.wasm", "dccbd49e702166fbc831e0b1618655fa316f81942bcc9987f37f2576646844a3"],
@@ -67,10 +68,10 @@ test("this repository: the record matches the document, and the last recorded bu
     "iora_usdc_exchange.wasm": "same",
     "iora_blend_oracle.wasm": "same",
     "iora_batch.wasm": "differs",
-    "iora_filler.wasm": "differs",
+    "iora_filler.wasm": "same",
     "order_vault.wasm": "not recorded",
   });
-  assert.match(markdown(rows, "testnet"), /`iora_filler\.wasm` \| `b6a5f0fc[0-9a-f]+` \| \*\*differs\*\*: on chain `21cf0095/);
+  assert.match(markdown(rows, "testnet"), /`iora_batch\.wasm` \| `e452fb1c[0-9a-f]+` \| \*\*differs\*\*: on chain `d66e32d0/);
 });
 
 test("a document missing a record's hash is out of date", () => {
@@ -169,18 +170,20 @@ test("the document must show a hash in its own contract's row, not anywhere", ()
 test("recording a redeploy: the old address is retired, the new one current, and a rollback swaps them back", async () => {
   const { recordDeployment } = await import("./record-deployment.mjs");
   const rec = JSON.parse(fs.readFileSync(path.join(root, "docs/deployments.json"), "utf8"));
-  const OLD = "CA4QUID65J4PINAJSYTQ7O4GUO2WDKVAMDPCOOEAFOTR6GWLXYGS4A7X";
+  // the filler that is current in this repository's record (it changes with each redeploy)
+  const cur = rec.networks.testnet.find((r) => r.wasm === "iora_filler.wasm" && r.status !== "retired");
+  const OLD = cur.address;
   const NEW = id("N");
-  const built = "b6a5f0fcedf839e7fe67d143c337e418d9030a684a1c31550b6840895bce22e8";
+  const built = h("e");
   const after = recordDeployment(rec, { network: "testnet", wasm: "iora_filler.wasm", address: NEW, sha256: built, source_commit: "abc", deployed: "2026-12-19", replaces: OLD });
   assert.deepEqual(validateRecord(after), []);
   assert.equal(compareOne("iora_filler.wasm", built, after, "testnet").status, "same");
-  assert.equal(compareOne("iora_filler.wasm", "21cf0095472a4e3fbb2b3fcb2a0af34d10f93556223711faf03a2bf0ac9d7a2c", after, "testnet").status, "differs");
+  assert.equal(compareOne("iora_filler.wasm", cur.sha256, after, "testnet").status, "differs");
   const old = after.networks.testnet.find((r) => r.address === OLD);
   assert.equal(old.status, "retired");
   assert.equal(old.replaced_by, NEW);
   // the original is untouched
-  assert.equal(rec.networks.testnet.find((r) => r.address === OLD).status, undefined);
+  assert.notEqual(rec.networks.testnet.find((r) => r.address === OLD).status, "retired");
   // rollback: the old address is current again with its recorded hash
   const back = recordDeployment(after, { network: "testnet", wasm: "iora_filler.wasm", address: OLD, sha256: old.sha256, deployed: "2026-12-20", replaces: NEW });
   assert.equal(compareOne("iora_filler.wasm", old.sha256, back, "testnet").status, "same");

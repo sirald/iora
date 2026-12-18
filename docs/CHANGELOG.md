@@ -6,6 +6,13 @@ rules (see [DEPLOYMENTS.md](DEPLOYMENTS.md)).
 
 ## Contracts
 
+### Filler 3 redeployed — 18 December 2026
+
+- The filler (same source, version 3) was redeployed from the attested file of release v0.1.0: `CDNRQ6OE4ESRTA4EYYF2JEUPOTPFET4WYRMVEDZLBITW5H57LRFKHXFR`.
+  The earlier filler `CA4QUID65J4PINAJSYTQ7O4GUO2WDKVAMDPCOOEAFOTR6GWLXYGS4A7X` could not be traced to a commit; it is retired in
+  `docs/deployments.json` and stays on chain for a rollback. Nothing else on chain changed: vaults take the filler as
+  an argument of `fill_via`.
+
 ### Vault 14 — 27 November 2026 (current)
 
 - `forget` refuses a token that an open order buys (`TokenAwaited`, error 34), so the 12-token list can no longer be

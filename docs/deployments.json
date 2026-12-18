@@ -28,7 +28,20 @@
         "deployed": "2026-11-24",
         "sha256": "21cf0095472a4e3fbb2b3fcb2a0af34d10f93556223711faf03a2bf0ac9d7a2c",
         "source_commit": null,
-        "verified": "not reproducible: no commit of this repository builds this hash (24 and 25 Nov commits with their lockfile and Stellar CLI 28.1.0 give 658561fe...). To be redeployed from a tagged release."
+        "verified": "not reproducible: no commit of this repository builds this hash (24 and 25 Nov commits with their lockfile and Stellar CLI 28.1.0 give 658561fe...). To be redeployed from a tagged release.",
+        "status": "retired",
+        "retired": "2026-12-18",
+        "replaced_by": "CDNRQ6OE4ESRTA4EYYF2JEUPOTPFET4WYRMVEDZLBITW5H57LRFKHXFR"
+      },
+      {
+        "contract": "Filler (version 3)",
+        "wasm": "iora_filler.wasm",
+        "address": "CDNRQ6OE4ESRTA4EYYF2JEUPOTPFET4WYRMVEDZLBITW5H57LRFKHXFR",
+        "status": "current",
+        "deployed": "2026-12-18",
+        "sha256": "b6a5f0fcedf839e7fe67d143c337e418d9030a684a1c31550b6840895bce22e8",
+        "source_commit": "705c43dd604320e1d713c98f3cab9161cb0a432e",
+        "verified": "2026-12-18: deployed from release v0.1.0 (sirald/iora), attested; on chain hash checked"
       },
       {
         "contract": "Mover",
