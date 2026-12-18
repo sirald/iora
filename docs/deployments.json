@@ -1,11 +1,12 @@
 {
-  "about": "What runs on chain, one record per network, contract and address. The source of the hash table in docs/DEPLOYMENTS.md; scripts/check-deployments.mjs compares a build (wasm/BUILD-MANIFEST.txt) with it. sha256 is the wasm hash on chain; source_commit is the commit whose build gives exactly that hash, or null when none is known.",
+  "about": "What runs on chain, one record per network, contract and address. The source of the hash table in docs/DEPLOYMENTS.md; scripts/check-deployments.mjs compares a build (wasm/BUILD-MANIFEST.txt) with it. sha256 is the wasm hash on chain; source_commit is the commit whose build gives exactly that hash, or null when none is known. status: current (default) or retired (replaced; kept for history, never counted). address is null only for code deployed by another contract, named in deployed_by (the vault: the factory).",
   "networks": {
     "testnet": [
       {
         "contract": "Vault (vault version 14, deployed by the factory)",
         "wasm": "iora_vault.wasm",
         "address": null,
+        "deployed_by": "CBGQQWKM4TM5QFRCEJPBLSMXGRWOXUBJQUQ2FKDRBEJZYGV37MM4SB5L",
         "deployed": "2026-11-27",
         "sha256": "d5932d9b33db89a9035abcd80f29e14ca12d724d241fc02263ee81b122e69b1c",
         "source_commit": null,

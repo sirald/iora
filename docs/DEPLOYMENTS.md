@@ -50,8 +50,13 @@ address, with the wasm hash on chain and the commit that builds it (`null` while
 written from it, and the release workflow checks that it still shows every recorded hash and address.
 `scripts/check-deployments.mjs` compares a build with that record file by file: the hash of `iora_filler.wasm` is
 compared only with the filler's record on that network, so a hash that appears only in the "built from this
-repository" column, or belongs to another contract, never passes. Each file is **same**, **differs**, **not recorded**
-(the earlier two-vault design) or **unknown** (no record).
+repository" column, or belongs to another contract, never passes. Only **current** records count: when an address is
+replaced its record stays, marked `retired`, and its hash no longer passes. A file is **same** only when every current
+address of that file on that network runs exactly the build's hash; otherwise it is **differs** (naming the address),
+**not recorded** (the earlier two-vault design) or **unknown** (no current record). The record itself is checked first
+(hash and address format, one current record per network, file and address; the vault, which has no address of its
+own, names the factory that deploys it), and the document must show each current hash and address in a table row of
+that contract, not just anywhere.
 
 ```bash
 bash scripts/test.sh                       # build (writes wasm/BUILD-MANIFEST.txt) and test
@@ -81,42 +86,32 @@ Why the filler differs: it was deployed on 24 November 2026, built with soroban-
 contracts moved to soroban-sdk 30.0.0 (API changes only, no change in the filler's logic), which changes the compiled
 bytes. Unlike the batch, rebuilding the 24 and 25 November commits with their own lockfile and Stellar CLI 28.1.0 does
 not give the hash on chain either (it gives `658561fe…`), so the deployed filler cannot be matched to a commit of this
-repository. Until it is redeployed, the local tests of the filler say nothing about the filler on testnet.
+repository. Its own metadata (`stellar contract info meta`) says soroban-sdk 23.5.3 and Stellar CLI 30.0.1; building
+the 24 and 25 November commits of the development repository with those (checked 18 December 2026) gives
+`366fcb71…`, not the hash on chain either. Until it is redeployed, the local tests of the filler say nothing about the
+filler on testnet.
 
 ### Redeploying the filler from a release
 
+The filler has no owner, settings or storage, and vaults take it as an argument of `fill_via`: nothing on chain points
+at it. Only the keeper (`testnet/filler.env`, unless its own `.env` sets `FILLER`), the app (`VITE_FILLER`, from
+`testnet/filler.env` at build time) and these documents name it.
+
 1. Tag a release (`vX.Y.Z`). The release workflow builds `iora_filler.wasm` from the tag on GitHub, attests it and
    publishes it with its hash.
-2. Deploy exactly that file (`gh release download vX.Y.Z -p iora_filler.wasm`, then `gh attestation verify
-   iora_filler.wasm --repo sirald/iora`), not a local build.
-3. Point the keeper and the app at the new address, and record it in `deployments.json`: address, `sha256` (the
-   released file's), `source_commit` (the tag's commit), `deployed`. Update the tables of this document.
-4. `bash scripts/verify-onchain.sh` must report **same** for every address.
+2. `bash scripts/redeploy-filler.sh vX.Y.Z --dry-run`: downloads the release file, verifies its attestation, that its
+   hash is the manifest's and that the manifest's commit is the tag's. Without `--dry-run` it then deploys exactly that
+   file, checks the new address's hash and `version()`, writes `testnet/filler.env` (`FILLER`, `FILLER_PREV`) and
+   records the deployment (`scripts/record-deployment.mjs`: the old address becomes `retired`, the new one
+   `current` with `source_commit` = the tag's commit).
+3. Update the tables of this document and the README (`node scripts/check-deployments.mjs --doc docs/DEPLOYMENTS.md`
+   fails until they show the new hash and address).
+4. Point the keeper (`bash scripts/server.sh push keeper`) and the app (`bash scripts/deploy-web.sh`) at it.
+5. `bash scripts/verify-onchain.sh` must report **same** for every current address.
 
-### Checking it yourself
-
-```bash
-# the hash a contract instance runs
-stellar contract info hash --id CBGQQWKM4TM5QFRCEJPBLSMXGRWOXUBJQUQ2FKDRBEJZYGV37MM4SB5L --network testnet
-
-# or fetch its wasm and hash it
-stellar contract fetch --id CBGQQWKM4TM5QFRCEJPBLSMXGRWOXUBJQUQ2FKDRBEJZYGV37MM4SB5L --network testnet -o factory.wasm
-sha256sum factory.wasm
-
-# the vault code hash this factory deploys
-stellar contract invoke --id CBGQQWKM4TM5QFRCEJPBLSMXGRWOXUBJQUQ2FKDRBEJZYGV37MM4SB5L --network testnet -- get_config
-
-# then build this repository and compare
-bash scripts/test.sh && cat wasm/BUILD-MANIFEST.txt
-```
-
-From version tags onward, the [release workflow](../.github/workflows/release.yml) builds the wasm on GitHub, publishes
-it with its sha-256 and a signed build provenance attestation, so a hash on chain can be traced to a commit without
-building anything:
-
-```bash
-gh attestation verify iora_vault.wasm --repo sirald/iora
-```
+Rolling back: the old filler stays on chain and keeps working. Put `FILLER_PREV` back as `FILLER` in
+`testnet/filler.env`, record it (`node scripts/record-deployment.mjs ... --address <old> --replaces <new>` with the old
+hash), push the keeper and deploy the app again.
 
 ## Earlier versions
 
